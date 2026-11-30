@@ -54,11 +54,11 @@ type Run struct {
 	FinishedAt  *time.Time `json:"finished_at"`
 	DurationMS  int64      `json:"duration_ms"`
 	// Output is MEDIUMTEXT (16 MB) and additionally capped by the caller.
-	Output      string `gorm:"type:mediumtext" json:"output,omitempty"`
-	OutputBytes int64  `json:"output_bytes"`
-	Truncated   bool   `json:"truncated"`
-	Operator    string `gorm:"size:191" json:"operator"`
-	ClientIP    string `gorm:"size:64" json:"client_ip"`
-	Error       string `gorm:"size:191" json:"error,omitempty"`
+	Output      string    `gorm:"type:mediumtext" json:"output,omitempty"`
+	OutputBytes int64     `json:"output_bytes"`
+	Truncated   bool      `json:"truncated"`
+	Operator    string    `gorm:"size:191" json:"operator"`
+	ClientIP    string    `gorm:"size:64" json:"client_ip"`
+	Error       string    `gorm:"size:191" json:"error,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 }

@@ -16,12 +16,12 @@ func TestSessionOpenMode(t *testing.T) {
 		t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
 	}
 	payload := decodeBody[struct {
-		Mode          string                 `json:"mode"`
-		Authenticated bool                   `json:"authenticated"`
-		Open          bool                   `json:"open"`
+		Mode          string                  `json:"mode"`
+		Authenticated bool                    `json:"authenticated"`
+		Open          bool                    `json:"open"`
 		Defaults      services.SettingsValues `json:"defaults"`
-		Locales       []string               `json:"locales"`
-		Themes        []string               `json:"themes"`
+		Locales       []string                `json:"locales"`
+		Themes        []string                `json:"themes"`
 	}](t, recorder)
 	if payload.Mode != "none" || !payload.Authenticated || !payload.Open {
 		t.Fatalf("unexpected session: %+v", payload)

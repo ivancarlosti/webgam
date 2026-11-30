@@ -10,16 +10,16 @@ import (
 
 func validConfig() *Config {
 	return &Config{
-		AppURL:          "http://localhost:3000",
-		AppPort:         3000,
-		LogLevel:        "info",
-		EncryptionKey:   []byte("0123456789abcdef0123456789abcdef"),
-		EncryptionRaw:   "0123456789abcdef0123456789abcdef",
-		AuthMethod:      models.AuthNone,
-		SessionTTL:      8 * time.Hour,
-		DefaultLocale:   "en-US",
-		DefaultTheme:    "system",
-		Database:        Database{Host: "db", Port: 3306, Name: "webgam", Username: "webgam", Password: "secret"},
+		AppURL:        "http://localhost:3000",
+		AppPort:       3000,
+		LogLevel:      "info",
+		EncryptionKey: []byte("0123456789abcdef0123456789abcdef"),
+		EncryptionRaw: "0123456789abcdef0123456789abcdef",
+		AuthMethod:    models.AuthNone,
+		SessionTTL:    8 * time.Hour,
+		DefaultLocale: "en-US",
+		DefaultTheme:  "system",
+		Database:      Database{Host: "db", Port: 3306, Name: "webgam", Username: "webgam", Password: "secret"},
 		GAM: GAM{
 			ConfigDir: "/data/gam", Bin: "/opt/gam/current/gam",
 			RunTimeoutMinutes: 30, InteractiveTimeoutMinutes: 15,

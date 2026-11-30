@@ -11,12 +11,12 @@ import (
 
 // StreamEvent is one server-sent event of a run stream.
 type StreamEvent struct {
-	Seq    int64        `json:"seq"`
-	Type   string       `json:"type"`
-	Stream string       `json:"stream,omitempty"`
-	Text   string       `json:"text,omitempty"`
-	Run    *models.Run  `json:"run,omitempty"`
-	At     time.Time    `json:"at"`
+	Seq    int64       `json:"seq"`
+	Type   string      `json:"type"`
+	Stream string      `json:"stream,omitempty"`
+	Text   string      `json:"text,omitempty"`
+	Run    *models.Run `json:"run,omitempty"`
+	At     time.Time   `json:"at"`
 }
 
 // runStream is the in-memory fan-out of one run. It keeps the (capped) output

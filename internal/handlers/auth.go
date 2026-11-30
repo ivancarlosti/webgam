@@ -12,17 +12,17 @@ import (
 )
 
 type sessionResponse struct {
-	Mode          string                 `json:"mode"`
-	Authenticated bool                   `json:"authenticated"`
-	Open          bool                   `json:"open"`
-	Operator      *services.Identity     `json:"operator,omitempty"`
-	Captcha       captchaView            `json:"captcha"`
-	Keycloak      keycloakView           `json:"keycloak"`
+	Mode          string                  `json:"mode"`
+	Authenticated bool                    `json:"authenticated"`
+	Open          bool                    `json:"open"`
+	Operator      *services.Identity      `json:"operator,omitempty"`
+	Captcha       captchaView             `json:"captcha"`
+	Keycloak      keycloakView            `json:"keycloak"`
 	Defaults      services.SettingsValues `json:"defaults"`
-	Version       versionInfo            `json:"version"`
-	GamVersion    string                 `json:"gam_version"`
-	Locales       []string               `json:"locales"`
-	Themes        []string               `json:"themes"`
+	Version       versionInfo             `json:"version"`
+	GamVersion    string                  `json:"gam_version"`
+	Locales       []string                `json:"locales"`
+	Themes        []string                `json:"themes"`
 }
 
 type captchaView struct {

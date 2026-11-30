@@ -76,11 +76,11 @@ func (a *Audit) Log(ctx context.Context, entry Entry) {
 
 // AuditFilter narrows a listing.
 type AuditFilter struct {
-	Project string
-	Action  string
+	Project  string
+	Action   string
 	Operator string
-	Limit   int
-	Offset  int
+	Limit    int
+	Offset   int
 }
 
 // List returns the newest entries first.
