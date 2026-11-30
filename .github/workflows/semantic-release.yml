@@ -1,0 +1,40 @@
+# Release pipeline caller.
+#
+# The logic lives in ivancarlosti/.github/.github/workflows/release.yml (single
+# source of truth); this file only declares when the pipeline runs and on which
+# branch. Anything version related is stamped by the shared pipeline, never here.
+name: 🚀 Semantic Release
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'README.md'
+      - '.github/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.gitignore'
+      - '.dockerignore'
+      - 'LICENSE'
+      - 'CHANGELOG.md'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version number (e.g., 61.0.3). Leave empty for automatic semantic-release.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  actions: write       # required to dispatch build.yml and the deploy workflow
+
+jobs:
+  release:
+    uses: ivancarlosti/.github/.github/workflows/release.yml@main
+    with:
+      version: ${{ inputs.version || '' }}
+    # The called workflow inherits the permissions above; secrets (GITHUB_TOKEN)
+    # are passed automatically because this is the same repository.
