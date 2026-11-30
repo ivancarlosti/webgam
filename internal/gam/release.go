@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -38,6 +39,7 @@ type ReleaseClient struct {
 	Token string
 	HTTP  *http.Client
 
+	mu       sync.Mutex
 	cache    map[string]cachedRelease
 	cacheTTL time.Duration
 }
@@ -88,9 +90,13 @@ type githubRelease struct {
 }
 
 func (c *ReleaseClient) fetch(ctx context.Context, url string) (*Release, error) {
+	c.mu.Lock()
 	if cached, ok := c.cache[url]; ok && time.Since(cached.at) < c.cacheTTL {
-		return cached.release, nil
+		release := cached.release
+		c.mu.Unlock()
+		return release, nil
 	}
+	c.mu.Unlock()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("gam: cannot build the release request: %w", err)
@@ -135,6 +141,8 @@ func (c *ReleaseClient) fetch(ctx context.Context, url string) (*Release, error)
 		}
 	}
 	sort.Slice(release.Assets, func(i, j int) bool { return release.Assets[i].Name < release.Assets[j].Name })
+	c.mu.Lock()
 	c.cache[url] = cachedRelease{release: release, at: time.Now()}
+	c.mu.Unlock()
 	return release, nil
 }

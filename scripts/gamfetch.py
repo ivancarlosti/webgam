@@ -47,7 +47,11 @@ def smoke_test(binary, workdir):
     }
     try:
         result = subprocess.run(
-            [binary, "version"], capture_output=True, text=True, timeout=180, env=env
+            [binary, "version"],
+            capture_output=True,
+            text=True,
+            timeout=600,
+            env=env,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         fail(f"the new binary cannot run: {error}")

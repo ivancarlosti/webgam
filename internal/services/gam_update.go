@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime"
 
@@ -46,6 +47,10 @@ func (g *Gam) Update(ctx context.Context, version, operator, ip string) (Install
 		g.mu.Unlock()
 	})
 	if err != nil {
+		if errors.Is(err, gam.ErrAlreadyInstalled) {
+			g.auditUpdate(ctx, operator, ip, release.Version, err)
+			return InstallView{}, fmt.Errorf("%w: GAM %s is already installed; activate it from the list", ErrConflict, release.Version)
+		}
 		g.auditUpdate(ctx, operator, ip, release.Version, err)
 		return InstallView{}, err
 	}
@@ -72,7 +77,7 @@ func (g *Gam) resolveRelease(ctx context.Context, version string) (*gam.Release,
 // Activate switches to an already installed version (rollback or roll forward).
 func (g *Gam) Activate(ctx context.Context, version, operator, ip string) error {
 	if err := g.updater.Activate(version); err != nil {
-		return err
+		return Invalid("version", "%v", err)
 	}
 	if err := g.db.WithContext(ctx).Model(&models.GamInstall{}).Where("1 = 1").Update("active", false).Error; err != nil {
 		g.log.Warn("cannot clear the active flag", "error", err)

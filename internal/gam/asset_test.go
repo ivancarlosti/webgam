@@ -10,7 +10,7 @@ func testRelease() *Release {
 			{Name: "gam-7.53.01-linux-x86_64-glibc2.35.tar.xz", Arch: "x86_64", GLIBC: "2.35"},
 			{Name: "gam-7.53.01-linux-x86_64-glibc2.39.tar.xz", Arch: "x86_64", GLIBC: "2.39"},
 			{Name: "gam-7.53.01-linux-x86_64-legacy.tar.xz", Arch: "x86_64", Legacy: true},
-			{Name: "gam-7.53.01-linux-arm64-glibc2.35.tar.xz", Arch: "aarch64", GLIBC: "2.35"},
+			{Name: "gam-7.53.01-linux-arm64-glibc2.35.tar.xz", Arch: "arm64", GLIBC: "2.35"},
 		},
 	}
 }
@@ -73,6 +73,15 @@ func TestCompareVersions(t *testing.T) {
 	for _, tc := range cases {
 		if got := CompareVersions(tc.a, tc.b); got != tc.want {
 			t.Errorf("CompareVersions(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
+func TestPlatformArch(t *testing.T) {
+	cases := map[string]string{"amd64": "x86_64", "arm64": "arm64", "386": "386"}
+	for goarch, want := range cases {
+		if got := PlatformArch(goarch); got != want {
+			t.Errorf("PlatformArch(%q) = %q, want %q", goarch, got, want)
 		}
 	}
 }
