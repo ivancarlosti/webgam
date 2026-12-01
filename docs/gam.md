@@ -52,6 +52,36 @@ no_update_check = true
   reported as **missing**, a folder without a section as **unmanaged** (adoptable
   with one click). Neither can be used for a run.
 
+### Where the path on the project page comes from
+
+`config_dir` is **not a console setting** — there is no field for it in Settings,
+and the `projects.config_dir` column in the database is only a mirror refreshed
+by every listing, never the source of truth. The project page shows what
+`gam.cfg` says, resolved against the mount (`internal/gam/paths.go`):
+
+| `config_dir` in the section | Resolved folder |
+| --- | --- |
+| key absent or empty | `<GAM_CONFIG_DIR>/projects/<slug>` — the default |
+| relative, e.g. `projects/acme` | `<GAM_CONFIG_DIR>/projects/acme` |
+| absolute, e.g. `/data/gam/acme` | used verbatim, but it must stay inside `GAM_CONFIG_DIR` |
+
+Three consequences people trip over:
+
+- the value must be the **project's own folder**, not the `projects` parent — the
+  three credential files are looked up directly inside it, so
+  `config_dir = /data/gam/projects` looks for `/data/gam/projects/oauth2.txt`;
+- a `config_dir` under `[DEFAULT]` is ignored: only the per-section key is read;
+- the mirror is only read back for a section that disappeared, which is exactly
+  when the page shows the old path next to the *missing* warning.
+
+A path that is not refreshed after editing `gam.cfg` means the container is
+reading a different file than the one you edited — check the copy it actually
+sees:
+
+```bash
+docker compose exec webgam cat /data/gam/gam.cfg
+```
+
 ## Credentials
 
 | File | Role |

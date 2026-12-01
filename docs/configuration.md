@@ -64,7 +64,6 @@ Keycloak has no counterpart in the console UI: the realm is part of
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `GAM_CONFIG_DIR` | `/data/gam` | Absolute path of the mounted folder (`GAMCFGDIR`). It holds `gam.cfg` and `projects/`. |
 | `GAM_BIN` | empty | Absolute path overriding binary discovery. Empty resolves `/opt/gam/current/gam`, then `/opt/gam/gam`, then `gam` from `PATH`. |
 | `GAM_TIMEOUT_SECONDS` | `300` | Wall-clock limit of one execution, 5–7200. |
 | `GAM_MAX_CONCURRENT_RUNS` | `2` | GAM processes across all projects, 1–16. A run that finds no free slot is queued, never dropped. |
