@@ -171,6 +171,7 @@
   "token.network": "允许的网络",
   "token.noLabels": "无标签",
   "token.prefix": "前缀",
+  "token.revoked": "已撤销",
   "token.rotate": "轮换密钥",
   "token.secretTitle": "请立即复制密钥",
   "token.secretWarning": "密钥只会显示这一次。",

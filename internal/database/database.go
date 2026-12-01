@@ -62,7 +62,36 @@ func (db *DB) Migrate(ctx context.Context) error {
 	if err := db.WithContext(ctx).AutoMigrate(modelsToMigrate...); err != nil {
 		return fmt.Errorf("database: migration failed: %w", err)
 	}
+	if err := db.migrateAllowListColumn(ctx); err != nil {
+		return err
+	}
 	db.log.Info("database schema is up to date")
+	return nil
+}
+
+// legacyAllowListColumn is where release 1.x kept the CIDR allow-list of a
+// token: GORM derived that name from the AllowedCIDRs field. An allow-list that
+// stayed behind would read as empty, which means "accept any address", so the
+// data is copied across before the column is dropped.
+const legacyAllowListColumn = "allowed_c_id_rs"
+
+// migrateAllowListColumn moves the allow-list of 1.x into allowed_cidrs. Both
+// statements are no-ops on a database created after the column was renamed.
+func (db *DB) migrateAllowListColumn(ctx context.Context) error {
+	migrator := db.Migrator()
+	if !migrator.HasColumn(&models.APIToken{}, legacyAllowListColumn) {
+		return nil
+	}
+	copyLegacy := fmt.Sprintf(
+		"UPDATE api_tokens SET allowed_cidrs = %s WHERE %s <> '' AND (allowed_cidrs IS NULL OR allowed_cidrs = '')",
+		legacyAllowListColumn, legacyAllowListColumn)
+	if err := db.WithContext(ctx).Exec(copyLegacy).Error; err != nil {
+		return fmt.Errorf("database: cannot copy %s into allowed_cidrs: %w", legacyAllowListColumn, err)
+	}
+	if err := migrator.DropColumn(&models.APIToken{}, legacyAllowListColumn); err != nil {
+		return fmt.Errorf("database: cannot drop the legacy column %s: %w", legacyAllowListColumn, err)
+	}
+	db.log.Info("token allow-list column renamed", "from", legacyAllowListColumn, "to", "allowed_cidrs")
 	return nil
 }
 

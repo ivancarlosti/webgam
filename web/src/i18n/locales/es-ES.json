@@ -171,6 +171,7 @@
   "token.network": "Redes permitidas",
   "token.noLabels": "Sin etiquetas",
   "token.prefix": "Prefijo",
+  "token.revoked": "Revocado",
   "token.rotate": "Rotar secreto",
   "token.secretTitle": "Copia el secreto ahora",
   "token.secretWarning": "Es la única vez que se muestra el secreto.",

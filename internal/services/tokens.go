@@ -113,11 +113,12 @@ func (t *Tokens) View(token *models.APIToken) TokenView {
 	}
 }
 
-// List returns every token that was not revoked, oldest first.
+// List returns every token, oldest first. Revoked rows stay in the list so the
+// console can show what was removed: their `active` flag is false and their
+// secret no longer authenticates.
 func (t *Tokens) List(ctx context.Context) ([]models.APIToken, error) {
 	rows := make([]models.APIToken, 0, 8)
 	if err := t.db.WithContext(ctx).
-		Where("revoked_at IS NULL").
 		Order("id ASC").
 		Find(&rows).Error; err != nil {
 		return nil, As(err)

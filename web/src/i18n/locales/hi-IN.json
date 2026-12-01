@@ -171,6 +171,7 @@
   "token.network": "अनुमत नेटवर्क",
   "token.noLabels": "कोई लेबल नहीं",
   "token.prefix": "प्रीफ़िक्स",
+  "token.revoked": "निरस्त",
   "token.rotate": "सीक्रेट रोटेट करें",
   "token.secretTitle": "सीक्रेट अभी कॉपी करें",
   "token.secretWarning": "सीक्रेट केवल इसी बार दिखाया जाता है।",

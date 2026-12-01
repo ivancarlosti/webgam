@@ -171,6 +171,7 @@
   "token.network": "الشبكات المسموحة",
   "token.noLabels": "لا تسميات",
   "token.prefix": "البادئة",
+  "token.revoked": "ملغى",
   "token.rotate": "تدوير السر",
   "token.secretTitle": "انسخ السر الآن",
   "token.secretWarning": "هذه المرة الوحيدة التي يظهر فيها السر.",

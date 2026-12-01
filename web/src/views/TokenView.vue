@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { api, errorMessage, type TokenView } from '@/lib/api'
@@ -12,6 +12,8 @@ const prefs = usePrefsStore()
 const toasts = useToastsStore()
 
 const tokens = ref<TokenView[]>([])
+// Revoked rows stay in the list, so the badge counts the usable ones only.
+const activeCount = computed(() => tokens.value.filter((token) => token.active).length)
 const loading = ref(true)
 const busy = ref(false)
 const secret = ref('')
@@ -143,7 +145,7 @@ onMounted(load)
     <header>
       <h2>{{ t('token.title') }}</h2>
       <div class="spacer"></div>
-      <span class="badge" :class="tokens.length ? 'ok' : ''">{{ tokens.length }}</span>
+      <span class="badge" :class="activeCount ? 'ok' : ''">{{ activeCount }}</span>
       <button class="primary" type="button" :disabled="busy" @click="openCreate">
         {{ t('token.add') }}
       </button>
@@ -167,8 +169,11 @@ onMounted(load)
           </tr>
         </thead>
         <tbody>
-          <tr v-for="token in tokens" :key="token.id">
-            <td>{{ token.name }}</td>
+          <tr v-for="token in tokens" :key="token.id" :class="{ revoked: !token.active }">
+            <td>
+              {{ token.name }}
+              <span v-if="!token.active" class="badge">{{ t('token.revoked') }}</span>
+            </td>
             <td>
               <div class="row" style="gap: 6px; flex-wrap: wrap">
                 <span v-for="label in token.labels" :key="label" class="badge">{{ label }}</span>
@@ -196,7 +201,7 @@ onMounted(load)
               }}
             </td>
             <td>
-              <div class="row" style="gap: 6px">
+              <div v-if="token.active" class="row" style="gap: 6px">
                 <button class="small" type="button" :disabled="busy" @click="openEdit(token)">
                   {{ t('common.edit') }}
                 </button>
@@ -207,6 +212,9 @@ onMounted(load)
                   {{ t('common.delete') }}
                 </button>
               </div>
+              <span v-else class="small muted">
+                {{ formatDate(token.revoked_at, prefs.locale) }}
+              </span>
             </td>
           </tr>
         </tbody>

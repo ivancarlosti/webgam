@@ -65,11 +65,15 @@ stored run reads like the console did.
 
 ### `api_tokens`
 
-`id`, `name` (unique), `labels` (JSON array of lowercase tags), `prefix`
+`id`, `name` (unique), `labels` (comma separated lowercase tags), `prefix`
 (display), `hash` (sha256, unique), `allowed_cidrs` (newline or comma
 separated), `created_by`, `created_at`, `rotated_at`, `last_used_at`,
 `last_used_ip`, `revoked_at`. The secret itself is never stored; a revoked row
 stays and is excluded from authentication.
+
+Release 1.x left the allow-list in a column GORM spelled `allowed_c_id_rs`; the
+startup migration copies those values into `allowed_cidrs` and drops the old
+column, so an upgrade never turns a restricted token into "any address".
 
 ### `settings`
 

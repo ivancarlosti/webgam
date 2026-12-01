@@ -396,6 +396,12 @@ tbody tr:hover {
   background: var(--bg-subtle);
 }
 
+/* A revoked token stays listed for the record: read-only and dimmed. */
+tbody tr.revoked td {
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+
 .table-wrap {
   overflow-x: auto;
 }

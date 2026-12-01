@@ -34,8 +34,11 @@ never discover that `2001:db8::/32` or `::1` are valid.
 
 1. **Model** — `internal/models/entities.go`: `APIToken.Labels` (comma separated,
    `size:255`) with `LabelList`/`SetLabels`; the type comment describes many
-   tokens and keeps revocation as the audit-friendly delete. No migration code:
-   `AutoMigrate` adds the column.
+   tokens and keeps revocation as the audit-friendly delete. No migration code
+   for the new column: `AutoMigrate` adds it. `AllowedCIDRs` pins
+   `gorm:"column:allowed_cidrs"` — GORM named it `allowed_c_id_rs` in 1.x, and a
+   stray column would read as "any address", so `Migrate` copies the old values
+   over and drops the legacy column.
 2. **Service** — `internal/services/tokens.go`: `List`, `Get`, `Create`,
    `Update`, `Rotate`, `Revoke`, `Count`; `ParseLabels` and `NormalizeName` as
    pure helpers (unit tested); `Authenticate`/`Touch` unchanged. Audit actions
@@ -50,7 +53,8 @@ never discover that `2001:db8::/32` or `::1` are valid.
    boolean.
 6. **SPA** — `TokenView.vue` becomes a table with create/edit forms, label chips,
    per-row rotate and delete, and a secret modal; `api.ts` gains the new
-   types/methods; `DashboardView.vue` shows the count.
+   types/methods; `DashboardView.vue` shows the count. A revoked token stays in
+   the table, dimmed, with its revocation date and no action buttons.
 7. **i18n** — new `token.*` keys in all seven catalogues, unused ones removed,
    `npm run check:i18n` green.
 8. **Docs and env** — `docker/.env.example` loses the API section;
@@ -71,7 +75,11 @@ never discover that `2001:db8::/32` or `::1` are valid.
   where an empty list still means "any address".
 - **Soft delete**: `DELETE` sets `revoked_at` and the row stays for the audit
   trail, so a name cannot be reused by a unique index; uniqueness is enforced
-  among non-revoked tokens in the service instead.
+  among non-revoked tokens in the service instead. `GET /api/tokens` returns
+  those rows with `active: false` and the console renders them read-only.
+- **Column rename**: a 1.x database stores the allow-list in `allowed_c_id_rs`.
+  `Migrate` copies it into `allowed_cidrs` and drops the old column, so an
+  upgrade cannot silently widen a restricted token to "any address".
 - **Labels as text**: no join table and no global rename; a token list is small,
   so filtering by label happens in the SPA.
 - **`global_allowlist` disappears** from `GET /api/token`; the SPA is shipped in

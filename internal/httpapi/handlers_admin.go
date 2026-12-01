@@ -65,7 +65,9 @@ func (s *Server) putSettings(c *gin.Context) {
 	s.ok(c, gin.H{"values": values, "defaults": s.settings.Defaults()})
 }
 
-// listTokens returns every active token, never its secret.
+// listTokens returns every token, never its secret. Revoked rows are included
+// with `active: false`; only the freshly minted secret of a rotate or create is
+// ever returned.
 func (s *Server) listTokens(c *gin.Context) {
 	rows, err := s.tokens.List(c.Request.Context())
 	if err != nil {

@@ -65,7 +65,7 @@ the `webgam_csrf` cookie.
 | `GET` | `/api/runs/:id/stream` | Server-Sent Events. `?since=<sequence>` resumes. |
 | `GET` | `/api/settings` | `{"values":{...},"defaults":{...},"locales":[...],"themes":[...]}` |
 | `PUT` | `/api/settings` | The complete set of seven runtime settings in one body — a partial body fails validation (`invalid_request`), because the values that are sent replace the stored ones. Responds `{"values":{...},"defaults":{...}}`; the change is audited. |
-| `GET` | `/api/tokens` | Every token without its secret, oldest first: `{"items":[...],"total":N}`. A row is `id`, `name`, `labels`, `prefix`, `allowed_cidrs`, `has_allowlist`, `created_by`, `created_at`, `rotated_at`, `last_used_at`, `last_used_ip`, `revoked_at`, `active`. |
+| `GET` | `/api/tokens` | Every token without its secret, oldest first: `{"items":[...],"total":N}`. A revoked token stays with `active: false` and its `revoked_at`. A row is `id`, `name`, `labels`, `prefix`, `allowed_cidrs`, `has_allowlist`, `created_by`, `created_at`, `rotated_at`, `last_used_at`, `last_used_ip`, `revoked_at`, `active`. |
 | `POST` | `/api/tokens` | `{"name":"ci","labels":["ci","monitoring"],"allowed_cidrs":["10.0.0.0/8"]}` — every field is optional: an empty `name` defaults to the prefix, empty CIDRs accept any address. A name is unique. Answers `201 {"token":{...},"secret":"wg_..."}`, the only response that ever carries `secret`. |
 | `PATCH` | `/api/tokens/:id` | `{"name":"ci-2","labels":["ci"],"allowed_cidrs":[]}` — omitted fields are untouched and an empty `allowed_cidrs` clears the list. The secret keeps working. |
 | `POST` | `/api/tokens/:id/rotate` | New secret, same name, labels and CIDRs. Answers `{"token":{...},"secret":"wg_..."}`; a revoked token cannot be rotated. |

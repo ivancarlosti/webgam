@@ -123,8 +123,10 @@ type APIToken struct {
 	Prefix string `gorm:"size:32;index" json:"prefix"`
 	Hash   string `gorm:"size:64;uniqueIndex;not null" json:"-"`
 	// AllowedCIDRs is a comma or newline separated list of IPv4/IPv6 ranges.
-	// Empty means every address is accepted.
-	AllowedCIDRs string     `gorm:"type:text" json:"allowed_cidrs"`
+	// Empty means every address is accepted. The column is spelled out because
+	// GORM would otherwise name it allowed_c_id_rs: the first release stored the
+	// list there and Migrate copies it over.
+	AllowedCIDRs string     `gorm:"column:allowed_cidrs;type:text" json:"allowed_cidrs"`
 	CreatedBy    string     `gorm:"size:191" json:"created_by"`
 	CreatedAt    time.Time  `json:"created_at"`
 	RotatedAt    *time.Time `json:"rotated_at"`
