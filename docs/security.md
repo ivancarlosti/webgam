@@ -107,7 +107,7 @@ allow-list and why `GAM_ALLOW_RAW_COMMANDS=false` is worth considering.
 
 ## Preprogrammed actions
 
-The recipes on the project page are not a reduced-permission path: they run the
+The recipes on the Actions page are not a reduced-permission path: they run the
 same argv through the same guard as a typed command, with the same credentials.
 
 - **Destructive recipes need an explicit confirmation.** The API refuses one
@@ -117,7 +117,7 @@ same argv through the same guard as a typed command, with the same credentials.
 - **The token API reaches them too.** A stolen token can run `transfer-drive` or
   `offboard-user` against any enabled project, so the IP allow-lists and
   `GAM_ALLOW_RAW_COMMANDS=false` matter more than before: with strict mode on,
-  only the two inspection recipes are offered (`action_blocked` for the rest).
+  only the three inspection recipes are offered (`action_blocked` for the rest).
 - **Parameters cannot become a command.** Values are validated per kind (email,
   Drive ID, calendar ID, free text), rejected when they contain control
   characters or start with `-`, and inserted as a single argv element. Nothing is

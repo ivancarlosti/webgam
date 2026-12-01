@@ -230,6 +230,20 @@ kbd {
   margin-bottom: 14px;
 }
 
+/* .section-head is the header of a card that also renders a grid or a list, so
+   it is a plain div rather than a <header> element. */
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.section-head .spacer {
+  flex: 1;
+}
+
 .grid {
   display: grid;
   gap: var(--gap);
@@ -313,6 +327,14 @@ button:disabled {
 }
 
 button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+
+/* A link that looks like the primary button, for "open this page" actions. */
+.btn.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-contrast);
@@ -440,6 +462,119 @@ tbody tr.revoked td {
   color: var(--warning);
 }
 
+/* ---- actions ----------------------------------------------------------- */
+
+.actions-grid {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+
+/* One recipe: a column, so the run button sits on the same line in every card
+   of a row however long the summaries are. */
+.action-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.action-card > p {
+  margin: 0;
+}
+
+.action-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.action-head .mono {
+  margin-inline-start: auto;
+}
+
+.action-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.action-steps-wrap > summary {
+  cursor: pointer;
+}
+
+/* The step list is documentation, not output: it stays collapsed. */
+.action-steps {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding-inline-start: 20px;
+  color: var(--text-muted);
+}
+
+.action-params {
+  display: grid;
+  gap: 10px;
+}
+
+.action-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+}
+
+.action-foot .spacer {
+  flex: 1;
+}
+
+/* ---- key/value --------------------------------------------------------- */
+
+/* The About page: a description list that lines up without a table. */
+.kv {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.kv > div {
+  display: grid;
+  grid-template-columns: minmax(120px, 200px) 1fr;
+  gap: 4px 12px;
+  align-items: center;
+  padding-block-end: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.kv > div:last-child {
+  padding-block-end: 0;
+  border-bottom: 0;
+}
+
+.kv dt {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.kv dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.kv-foot {
+  margin-block-start: 12px;
+}
+
 /* ---- terminal ---------------------------------------------------------- */
 
 .terminal {
@@ -466,6 +601,21 @@ tbody tr.revoked td {
 
 .terminal .meta {
   color: #6f7f9b;
+}
+
+/* The follow button floats over the pane: on a long listing the reader scrolls
+   up, the pane stops following, and this brings it back to the tail. */
+.terminal-wrap {
+  position: relative;
+}
+
+.terminal-follow {
+  position: absolute;
+  inset-block-end: 12px;
+  inset-inline-end: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
 }
 
 

@@ -110,3 +110,43 @@ func TestCatalogMatchesTheCommandGuard(t *testing.T) {
 		}
 	}
 }
+
+// TestDriveListingIsItsOwnRecipe locks the split of inspect-user: the Drive
+// sweep is the one step that prints unbounded output, so it lives in a recipe
+// with its own timeout instead of dragging the whole account check with it.
+func TestDriveListingIsItsOwnRecipe(t *testing.T) {
+	var user, drive *Action
+	for index := range actionsCatalog {
+		switch actionsCatalog[index].ID {
+		case "inspect-user":
+			user = &actionsCatalog[index]
+		case "inspect-drive":
+			drive = &actionsCatalog[index]
+		}
+	}
+	if user == nil || drive == nil {
+		t.Fatal("both inspect-user and inspect-drive must exist")
+	}
+	hasFilelist := func(action *Action) bool {
+		for _, step := range action.Steps {
+			for _, token := range step.Argv {
+				if token == "filelist" {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if hasFilelist(user) {
+		t.Error("inspect-user must not list Drive files")
+	}
+	if !hasFilelist(drive) {
+		t.Error("inspect-drive must list Drive files")
+	}
+	if drive.Category != CategoryInspect {
+		t.Errorf("inspect-drive category = %q, want the read-only category", drive.Category)
+	}
+	if drive.MinTimeoutSeconds < 300 {
+		t.Errorf("inspect-drive min_timeout_seconds = %d, want at least 300", drive.MinTimeoutSeconds)
+	}
+}

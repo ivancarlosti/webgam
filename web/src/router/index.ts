@@ -14,6 +14,12 @@ const routes: RouteRecordRaw[] = [
   { path: '/', name: 'dashboard', component: () => import('@/views/DashboardView.vue') },
   { path: '/projects', name: 'projects', component: () => import('@/views/ProjectsView.vue') },
   {
+    path: '/actions/:slug?',
+    name: 'actions',
+    component: () => import('@/views/ActionsView.vue'),
+    props: true,
+  },
+  {
     path: '/projects/:slug',
     name: 'project',
     component: () => import('@/views/ProjectDetailView.vue'),

@@ -12,7 +12,7 @@ import {
   type Run,
   type RunEvent,
 } from '@/lib/api'
-import { terminalText, type TerminalLine, type TerminalStream } from '@/lib/terminal'
+import { createTerminalOutput, type TerminalStream } from '@/lib/terminal'
 import { useToastsStore } from '@/stores/toasts'
 
 const { t } = useI18n()
@@ -24,15 +24,18 @@ const command = ref('')
 const interactive = ref(false)
 const launching = ref(false)
 const current = ref<Run | null>(null)
-const lines = ref<TerminalLine[]>([])
+const output = createTerminalOutput()
+const { lines, trimmed: outputTrimmed } = output
 const input = ref('')
 
 let detach: (() => void) | null = null
 
 function append(text: string, stream: TerminalStream = 'stdout') {
-  if (text) {
-    lines.value.push({ stream, text: terminalText(text) })
-  }
+  output.append(stream, text)
+}
+
+function clearOutput() {
+  output.reset()
 }
 
 function attach(id: number) {
@@ -51,6 +54,7 @@ function attach(id: number) {
           break
         case 'end':
           append(`\n[${event.status ?? ''}${event.exit_code != null ? ` · exit ${event.exit_code}` : ''}]\n`, 'meta')
+          output.flush()
           detach?.()
           detach = null
           void refresh()
@@ -96,7 +100,7 @@ async function start() {
   launching.value = true
   detach?.()
   detach = null
-  lines.value = []
+  output.reset()
   try {
     const run = await api.startRun({
       project: slug.value,
@@ -141,7 +145,10 @@ async function cancel() {
   }
 }
 onMounted(load)
-onBeforeUnmount(() => detach?.())
+onBeforeUnmount(() => {
+  detach?.()
+  output.dispose()
+})
 </script>
 
 <template>
@@ -188,9 +195,10 @@ onBeforeUnmount(() => detach?.())
     <header>
       <h2>{{ t('console.output') }}</h2>
       <div class="spacer"></div>
-      <button class="ghost" type="button" @click="lines = []">{{ t('console.clear') }}</button>
+      <button class="ghost" type="button" @click="clearOutput">{{ t('console.clear') }}</button>
     </header>
-    <TerminalPanel :lines="lines" :empty="t('console.idle')" />
+    <p v-if="outputTrimmed" class="notice warn small">{{ t('actions.outputTrimmed') }}</p>
+    <TerminalPanel :lines="lines" :empty="t('console.idle')" :follow-label="t('common.followOutput')" />
 
     <form v-if="interactive && current" class="row" style="margin-top: 12px" @submit.prevent="send">
       <input v-model="input" class="mono" :placeholder="t('console.input')" autocomplete="off" />

@@ -22,6 +22,7 @@ const themes: Theme[] = ['system', 'light', 'dark']
 const links = computed(() => [
   { to: '/', label: t('nav.dashboard') },
   { to: '/projects', label: t('nav.projects') },
+  { to: '/actions', label: t('nav.actions') },
   { to: '/console', label: t('nav.console') },
   { to: '/runs', label: t('nav.runs') },
   { to: '/token', label: t('nav.token') },
@@ -33,6 +34,7 @@ const titles = computed<Record<string, string>>(() => ({
   dashboard: t('nav.dashboard'),
   projects: t('nav.projects'),
   project: t('projects.details'),
+  actions: t('nav.actions'),
   console: t('nav.console'),
   runs: t('nav.runs'),
   run: t('runs.details'),

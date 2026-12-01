@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { api, errorMessage, type GAMInfo } from '@/lib/api'
@@ -12,6 +12,26 @@ const toasts = useToastsStore()
 
 const gam = ref<GAMInfo | null>(null)
 const loading = ref(true)
+const copied = ref(false)
+
+// The full commit is kept in the tooltip: twelve characters are enough to
+// recognise a build and they fit the row.
+const shortCommit = computed(() => (session.commit ? session.commit.slice(0, 12) : ''))
+
+async function copyCommit() {
+  if (!session.commit) {
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(session.commit)
+    copied.value = true
+    setTimeout(() => {
+      copied.value = false
+    }, 2000)
+  } catch (error) {
+    toasts.error(errorMessage(error))
+  }
+}
 
 async function load() {
   loading.value = true
@@ -34,33 +54,42 @@ onMounted(async () => {
 
 <template>
   <section class="card">
-    <header>
+    <div class="section-head">
       <h2>{{ t('about.title') }}</h2>
-    </header>
+      <div class="spacer"></div>
+      <span class="badge mono">v{{ session.version || '—' }}</span>
+    </div>
     <p class="muted">{{ t('about.description') }}</p>
 
-    <div class="grid">
-      <div class="field">
-        {{ t('about.version') }}
-        <span class="mono">{{ session.version || '—' }}</span>
+    <dl class="kv">
+      <div>
+        <dt>{{ t('about.version') }}</dt>
+        <dd class="mono">{{ session.version || '—' }}</dd>
       </div>
-      <div class="field">
-        {{ t('about.commit') }}
-        <span class="mono">{{ session.commit || '—' }}</span>
+      <div>
+        <dt>{{ t('about.commit') }}</dt>
+        <dd>
+          <span class="mono" :title="session.commit || ''">{{ shortCommit || '—' }}</span>
+          <button v-if="shortCommit" class="ghost small" type="button" @click="copyCommit">
+            {{ copied ? t('common.copied') : t('common.copy') }}
+          </button>
+        </dd>
       </div>
-      <div class="field">
-        {{ t('about.license') }}
-        <span class="mono">MIT</span>
+      <div>
+        <dt>{{ t('about.license') }}</dt>
+        <dd class="mono">MIT</dd>
       </div>
-      <div class="field">
-        {{ t('about.gam') }}
-        <span class="mono">
-          {{ gam?.version || (loading ? t('common.loading') : t('dashboard.offline')) }}
-        </span>
+      <div>
+        <dt>{{ t('about.gam') }}</dt>
+        <dd>
+          <span class="badge" :class="gam?.version ? 'ok' : 'fail'">
+            {{ gam?.version || (loading ? t('common.loading') : t('dashboard.offline')) }}
+          </span>
+        </dd>
       </div>
-    </div>
+    </dl>
 
-    <p v-if="gam?.path" class="muted small mono">{{ gam.path }}</p>
+    <p v-if="gam?.path" class="muted small mono kv-foot">{{ gam.path }}</p>
     <p v-if="gam?.error" class="notice fail">{{ gam.error }}</p>
   </section>
 </template>

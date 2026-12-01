@@ -142,13 +142,18 @@ type run struct {
 	sequence    int64
 	history     []RunEvent
 	subscribers map[chan RunEvent]struct{}
-	startedAt   *time.Time
-	finishedAt  *time.Time
-	canceled    bool
-	process     *gam.Process
-	cancel      context.CancelFunc
-	finished    chan struct{}
-	once        sync.Once
+	// pendingOut/pendingErr hold the output not yet published; flushTimer is
+	// the coalescing timer that drains them into one event per stream.
+	pendingOut strings.Builder
+	pendingErr strings.Builder
+	flushTimer *time.Timer
+	startedAt  *time.Time
+	finishedAt *time.Time
+	canceled   bool
+	process    *gam.Process
+	cancel     context.CancelFunc
+	finished   chan struct{}
+	once       sync.Once
 }
 
 // Runs owns every GAM process of the server.
@@ -436,8 +441,9 @@ func (s *Runs) execute(job *run, credentials Credentials, bin string, lock *sync
 	job.mu.Lock()
 	job.status = models.RunRunning
 	job.startedAt = &started
+	job.flushPendingLocked()
+	job.emitLocked(RunEvent{Type: EventStatus, Status: models.RunRunning})
 	job.mu.Unlock()
-	job.emit(RunEvent{Type: EventStatus, Status: models.RunRunning})
 
 	env := s.paths.GamEnv(gam.EnvOptions{
 		Section:     credentials.Section,
@@ -668,6 +674,9 @@ func (o *stepOutput) stderrText() string {
 func (s *Runs) settle(job *run, status models.RunStatus, exitCode *int, runError string) {
 	now := time.Now().UTC()
 	job.mu.Lock()
+	// Publish what is still buffered before the end event so the transcript a
+	// listener already received ends with the whole output.
+	job.flushPendingLocked()
 	if job.finishedAt == nil {
 		job.finishedAt = &now
 	}

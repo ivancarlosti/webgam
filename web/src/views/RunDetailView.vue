@@ -7,7 +7,7 @@ import StatusBadge from '@/components/StatusBadge.vue'
 import TerminalPanel from '@/components/TerminalPanel.vue'
 import { api, errorMessage, streamRun, type Run, type RunEvent } from '@/lib/api'
 import { formatDate, formatDuration } from '@/lib/format'
-import { terminalText, type TerminalLine, type TerminalStream } from '@/lib/terminal'
+import { createTerminalOutput, type TerminalStream } from '@/lib/terminal'
 import { usePrefsStore } from '@/stores/prefs'
 import { useToastsStore } from '@/stores/toasts'
 
@@ -18,7 +18,8 @@ const prefs = usePrefsStore()
 const toasts = useToastsStore()
 
 const run = ref<Run | null>(null)
-const lines = ref<TerminalLine[]>([])
+const output = createTerminalOutput()
+const { lines, trimmed: outputTrimmed } = output
 const loading = ref(true)
 const live = ref(false)
 const input = ref('')
@@ -34,9 +35,7 @@ function stop() {
 }
 
 function push(stream: TerminalStream, data: string) {
-  if (data) {
-    lines.value.push({ stream, text: terminalText(data) })
-  }
+  output.append(stream, data)
 }
 
 function attach(id: number) {
@@ -74,6 +73,7 @@ function handle(event: RunEvent) {
         current.exit_code = event.exit_code ?? current.exit_code
       }
       push('meta', `\n[${event.status ?? ''}${event.exit_code != null ? ` · exit ${event.exit_code}` : ''}]\n`)
+      output.flush()
       void reload()
       break
     default:
@@ -82,10 +82,10 @@ function handle(event: RunEvent) {
 }
 
 function fill(view: Run) {
-  lines.value = [
-    { stream: 'stdout' as TerminalStream, text: terminalText(view.stdout) },
-    { stream: 'stderr' as TerminalStream, text: terminalText(view.stderr) },
-  ].filter((line) => line.text.length > 0)
+  output.replace([
+    { stream: 'stdout', text: view.stdout },
+    { stream: 'stderr', text: view.stderr },
+  ])
 }
 
 async function reload() {
@@ -108,7 +108,7 @@ async function load() {
   loading.value = true
   stop()
   run.value = null
-  lines.value = []
+  output.reset()
   const id = Number(props.id)
   if (!Number.isFinite(id)) {
     loading.value = false
@@ -159,7 +159,10 @@ async function send() {
 
 onMounted(load)
 watch(() => props.id, load)
-onBeforeUnmount(stop)
+onBeforeUnmount(() => {
+  stop()
+  output.dispose()
+})
 </script>
 
 <template>
@@ -231,7 +234,8 @@ onBeforeUnmount(stop)
       <header>
         <h2>{{ t('console.output') }}</h2>
       </header>
-      <TerminalPanel :lines="lines" :empty="t('console.idle')" />
+      <p v-if="outputTrimmed" class="notice warn small">{{ t('actions.outputTrimmed') }}</p>
+      <TerminalPanel :lines="lines" :empty="t('console.idle')" :follow-label="t('common.followOutput')" />
       <form
         v-if="run.interactive && running"
         class="row"

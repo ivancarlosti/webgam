@@ -140,8 +140,14 @@ grep -c '^\[demo\]' /data/gam/gam.cfg                                           
 Cancel, interactive input (`POST /api/runs/:id/input`), a disabled project and
 a revoked token are the four paths most likely to regress. For the actions, check
 the two blocking reasons: a disabled project (`project_disabled`) and
-`GAM_ALLOW_RAW_COMMANDS=false` (`action_blocked` on everything but the two
+`GAM_ALLOW_RAW_COMMANDS=false` (`action_blocked` on everything but the three
 inspection recipes).
+
+`inspect-drive` is the load test: run it against a mailbox with thousands of
+files and watch the page. The three symptoms of a regression are a frozen tab,
+a pane that keeps scrolling after the reader scrolled up, and the trim notice
+never appearing. The server side has its own guard, `go test ./internal/services
+-run TestChunksAreCoalesced`, which asserts that three chunks cost one event.
 
 ### The published container
 

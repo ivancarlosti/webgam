@@ -136,15 +136,16 @@ TERM=dumb NO_COLOR=1 LANG=C.UTF-8 TZ=UTC
 
 ## Preprogrammed actions
 
-The project page offers the recipes operators used to type by hand, ported from
-the PowerShell console in `ivancarlosti/saasadmin` (`lib/GoogleWorkspace.ps1`)
-to GAM 7. They live in `internal/services/actions_catalog.go` as **data** — an
-argv per step, a delay, a capture — and are rendered per project; no recipe has
-its own Go code path.
+The Actions page (`/actions/<project>`) offers the recipes operators used to type
+by hand, ported from the PowerShell console in `ivancarlosti/saasadmin`
+(`lib/GoogleWorkspace.ps1`) to GAM 7. They live in
+`internal/services/actions_catalog.go` as **data** — an argv per step, a delay, a
+capture — and are rendered per project; no recipe has its own Go code path.
 
 | Action | Category | Steps |
 | --- | --- | --- |
-| `inspect-user` | inspect | `info user`, `show calendars`, `show filelist`, `show delegates` |
+| `inspect-user` | inspect | `info user`, `show calendars`, `show delegates` |
+| `inspect-drive` | inspect | `user ... show filelist` |
 | `inspect-domain` | inspect | `info domain`, `print groups`, `print ous`, `print licenses` |
 | `add-user-to-group` | groups | `update group ... add member`, `info group` |
 | `offboard-user` | groups | `user ... delete groups`, `update group ... add member`, `info group` |
@@ -154,6 +155,16 @@ its own Go code path.
 | `transfer-calendars` | calendars | `show calendars`, `calendars ... transfer ownership`, `show settings` |
 | `add-delegate` | gmail | `user ... delegate to`, `show delegates` |
 | `remove-delegate` | gmail | `user ... delete delegate`, `show delegates` |
+
+### Why the Drive listing is its own recipe
+
+`show filelist` is the only step whose output grows with the account: a mailbox
+with 100 000 files prints 100 000 lines and takes minutes. Keeping it next to
+`info user` meant the whole account check ran under one timeout and could not be
+repeated cheaply. `inspect-drive` therefore has its own 300 s minimum, while
+`inspect-user` dropped back to 120 s. The console is built for the difference:
+the server coalesces the output into one SSE frame per 60 ms and the pane keeps
+only the newest 160 000 characters (see [api.md](api.md#streaming)).
 
 ### Placeholders
 

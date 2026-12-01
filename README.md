@@ -4,9 +4,10 @@ A web console and JSON API in front of **GAM**, the Google Workspace admin CLI.
 One container, one mounted folder, one configuration section per Google
 Workspace domain — credentials never leave the host.
 
-- **Console:** projects, live run output (SSE + terminal input), run history,
-  API token with CIDR allow-lists, runtime settings and the audit trail, in
-  seven languages (en-US, es-ES, pt-BR, fr-FR, hi-IN, ar-SA, zh-CN, RTL-aware).
+- **Console:** projects, an Actions page of reviewed GAM recipes, live run output
+  (SSE + terminal input), run history, API token with CIDR allow-lists, runtime
+  settings and the audit trail, in seven languages (en-US, es-ES, pt-BR, fr-FR,
+  hi-IN, ar-SA, zh-CN, RTL-aware).
 - **API:** the same operations as a bearer-token API under `/api/v1`, with the
   streaming endpoint for automation.
 - **GAM:** the binary ships inside the image (`/opt/gam/current/gam`); every

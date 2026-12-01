@@ -132,6 +132,12 @@ data: {"sequence":4,"type":"end","status":"succeeded","exit_code":0,"at":"..."}
 - The SSE `id` is the sequence number; reconnect with `?since=<last id>` to
   resume without duplicates. A live run replays its in-memory buffer (the last
   8192 events) and then follows the process.
+- Output is **coalesced**: the process's reads are buffered and published as one
+  `stdout` frame (and one `stderr` frame) per 60 ms. A chatty command such as
+  `show filelist` therefore costs a few frames per second instead of one per
+  PTY read, and the browser keeps up. The sequencing rules do not change — the
+  buffer is flushed before every `meta`, `status` and `end` frame, so a
+  listener never sees a transcript out of order.
 - A run that already finished on a previous process answers with one `snapshot`
   and one `end` frame and closes; read `GET /api/runs/:id` for its stored output.
 - `end` carries `status`, `exit_code`, `error` and `truncated`; the stream

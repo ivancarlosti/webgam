@@ -29,7 +29,7 @@ var actionsCatalog = []Action{
 		ID:                "inspect-user",
 		Category:          CategoryInspect,
 		Title:             "Inspect a user",
-		Summary:           "Read-only sweep: account and licence, calendars, Drive files and mail delegates.",
+		Summary:           "Read-only sweep: account and licence, calendars and mail delegates.",
 		MinTimeoutSeconds: 120,
 		Params: []ActionParam{
 			{Name: "user", Label: "User", Kind: ParamEmail, Required: true, Placeholder: "jane@example.com"},
@@ -37,7 +37,6 @@ var actionsCatalog = []Action{
 		Steps: []ActionStep{
 			{Title: "Account, licence and groups", Argv: []string{"info", "user", "{{user}}"}},
 			{Title: "Calendars", Argv: []string{"user", "{{user}}", "show", "calendars"}},
-			{Title: "Drive files", Argv: []string{"user", "{{user}}", "show", "filelist"}},
 			{Title: "Mail delegates", Argv: []string{"user", "{{user}}", "show", "delegates"}},
 		},
 	},
@@ -52,6 +51,19 @@ var actionsCatalog = []Action{
 			{Title: "Groups", Argv: []string{"print", "groups"}},
 			{Title: "Organisational units", Argv: []string{"print", "ous"}},
 			{Title: "Licences", Argv: []string{"print", "licenses"}},
+		},
+	},
+	{
+		ID:                "inspect-drive",
+		Category:          CategoryInspect,
+		Title:             "List a user's Drive files",
+		Summary:           "Read-only listing of every file in My Drive. A large drive prints a lot of output and can take minutes.",
+		MinTimeoutSeconds: 300,
+		Params: []ActionParam{
+			{Name: "user", Label: "User", Kind: ParamEmail, Required: true, Placeholder: "jane@example.com"},
+		},
+		Steps: []ActionStep{
+			{Title: "Drive files", Argv: []string{"user", "{{user}}", "show", "filelist"}},
 		},
 	},
 	{

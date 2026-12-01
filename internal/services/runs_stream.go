@@ -12,10 +12,23 @@ import (
 	"github.com/ivancarlosti/webgam/internal/models"
 )
 
+const (
+	// outputFlushInterval coalesces the output of a chatty command. `show
+	// filelist` on a large Drive prints thousands of lines per second and one
+	// SSE frame per PTY read is what froze the browser: the pane has to paint
+	// (and re-layout) every single frame it receives.
+	outputFlushInterval = 60 * time.Millisecond
+)
+
 // emit publishes an event to the replay buffer and to the live listeners.
 func (r *run) emit(event RunEvent) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.emitLocked(event)
+}
+
+// emitLocked is emit for callers that already hold the run lock.
+func (r *run) emitLocked(event RunEvent) {
 	r.sequence++
 	event.Sequence = r.sequence
 	if event.At.IsZero() {
@@ -39,19 +52,66 @@ func (r *run) emit(event RunEvent) {
 // stdout, so the stored run shows the whole story, and it streams as a meta
 // event so the console can style it differently from GAM output.
 func (r *run) meta(text string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.stdout.Append(text)
-	r.emit(RunEvent{Type: EventMeta, Stream: "meta", Data: text})
+	// Whatever the command printed so far comes before this line.
+	r.flushPendingLocked()
+	r.emitLocked(RunEvent{Type: EventMeta, Stream: "meta", Data: text})
 }
 
-// chunk is the sink handed to the runner.
+// chunk is the sink handed to the runner. The text is buffered and published by
+// the flush timer, so a burst of reads costs one event instead of a few hundred.
 func (r *run) chunk(stream, text string) {
-	if stream == "stderr" {
-		r.stderr.Append(text)
-		r.emit(RunEvent{Type: EventStderr, Stream: stream, Data: text})
+	if text == "" {
 		return
 	}
-	r.stdout.Append(text)
-	r.emit(RunEvent{Type: EventStdout, Stream: stream, Data: text})
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if stream == "stderr" {
+		r.stderr.Append(text)
+		r.pendingErr.WriteString(text)
+	} else {
+		r.stdout.Append(text)
+		r.pendingOut.WriteString(text)
+	}
+	r.scheduleFlushLocked()
+}
+
+// scheduleFlushLocked arms the coalescing timer. One timer is enough: while it
+// is pending every chunk only grows the buffer.
+func (r *run) scheduleFlushLocked() {
+	if r.flushTimer != nil {
+		return
+	}
+	r.flushTimer = time.AfterFunc(outputFlushInterval, r.flushPending)
+}
+
+// flushPending publishes what the command printed since the last flush.
+func (r *run) flushPending() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.flushPendingLocked()
+}
+
+// flushPendingLocked emits at most one stdout and one stderr event. Every caller
+// that publishes something else first flushes, so the transcript stays ordered:
+// a step banner never overtakes the output of the previous step.
+func (r *run) flushPendingLocked() {
+	if r.flushTimer != nil {
+		r.flushTimer.Stop()
+		r.flushTimer = nil
+	}
+	if r.pendingOut.Len() > 0 {
+		text := r.pendingOut.String()
+		r.pendingOut.Reset()
+		r.emitLocked(RunEvent{Type: EventStdout, Stream: "stdout", Data: text})
+	}
+	if r.pendingErr.Len() > 0 {
+		text := r.pendingErr.String()
+		r.pendingErr.Reset()
+		r.emitLocked(RunEvent{Type: EventStderr, Stream: "stderr", Data: text})
+	}
 }
 
 // view renders the current state of the run.
