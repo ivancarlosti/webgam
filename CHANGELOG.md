@@ -1,3 +1,10 @@
+# [2.1.0](https://github.com/ivancarlosti/webgam/compare/v2.0.2...v2.1.0) (2026-12-01)
+
+
+### Features
+
+* **actions:** add dedicated Actions page and make terminal output performant ([5d7ecba](https://github.com/ivancarlosti/webgam/commit/5d7ecba7b2f81a31622f5434eedac31ce653fe72))
+
 ## [2.0.2](https://github.com/ivancarlosti/webgam/compare/v2.0.1...v2.0.2) (2026-12-01)
 
 ## [2.0.1](https://github.com/ivancarlosti/webgam/compare/v2.0.0...v2.0.1) (2026-12-01)
