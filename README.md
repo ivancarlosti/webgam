@@ -15,7 +15,10 @@ verifying the release digest.
   with an allow-list; API tokens for scripts.
 - **Interface:** seven locales (including Arabic, RTL), light/dark/system themes.
 - **Runtime:** Debian slim (GAM is a glibc PyInstaller binary), non-root UID
-  10001, read-only root filesystem, only `/data/gam` writable.
+  10001, read-only root filesystem, only `/data/gam` writable. The entrypoint
+  hands a data volume owned by another UID to 10001 and drops privileges before
+  the server starts; the compose file does the same handover in a one-shot
+  `data-init` service and pins the app to UID 10001.
 
 ## Quick start
 

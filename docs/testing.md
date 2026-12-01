@@ -48,18 +48,27 @@ There is no separate test image stage (it would duplicate the runtime). The
 release pipeline builds the real image; locally:
 
 ```bash
+docker network create webgam-test
 docker build -t webgam:local .
 docker run -d --name webgam-db --network webgam-test \
   -e MARIADB_ROOT_PASSWORD=rootpw -e MARIADB_DATABASE=webgam \
   -e MARIADB_USER=webgam -e MARIADB_PASSWORD=testpw mariadb:11.8
+# `--cap-drop ALL` also drops the CAP_CHOWN the entrypoint needs, so hand the
+# volume to 10001 once and start the app pinned to that UID.
+docker run --rm -u 0 --entrypoint chown -v webgam-data:/data/gam webgam:local \
+  -R 10001:10001 /data/gam
 docker run --rm --network webgam-test -p 18080:3000 -v webgam-data:/data/gam \
-  --read-only --tmpfs /tmp --security-opt no-new-privileges:true --cap-drop ALL \
+  --user 10001:10001 --read-only --tmpfs /tmp \
+  --security-opt no-new-privileges:true --cap-drop ALL \
   -e APP_URL=http://localhost:18080 -e AUTH_METHOD=none \
   -e ENCRYPTION_KEY="$(openssl rand -base64 32)" \
   -e DB_HOST=webgam-db -e DB_DATABASE=webgam -e DB_USERNAME=webgam -e DB_PASSWORD=testpw \
   webgam:local
 curl -s http://localhost:18080/api/health
 ```
+
+Without `--cap-drop ALL` the entrypoint performs the same handover itself, which
+is what a plain `docker run` relies on.
 
 The GAM fetch stage itself is a test: the image cannot be built unless the
 release digest matches and `gam version` runs.

@@ -36,6 +36,18 @@ docker compose up -d
 docker compose logs -f webgam
 ```
 
+The first run executes a one-shot `data-init` container that hands the data
+volume (`webgam-data`, mounted at `/data/gam`) to UID 10001; the application
+waits for it and then starts as that user. Docker never changes the owner of data
+that is already in a volume, so a volume written by an older release (or by
+root) stays root-owned and the app cannot create its directories — the handover
+repairs it, and a fresh volume works straight away.
+
+The compose file pins the project name to `webgam`, so the stack owns
+`webgam_default` and `webgam-data`. It shares nothing with other stacks started
+from a `docker/` directory, so `docker compose down` removes only webgam's own
+resources.
+
 Open `APP_URL`. In `account` mode sign in with `ACCOUNT_LOGIN` /
 `ACCOUNT_PASSWORD`; in `keycloak` mode with an account from
 `KEYCLOAK_ACCOUNTS`; in `none` mode press Continue.
@@ -81,6 +93,11 @@ endpoint already sends `X-Accel-Buffering: no` for nginx.
 - **Backups:** see [database.md](database.md).
 - **GAM updates:** the GAM page, or `GAM_VERSION` at build time; see
   [updating-gam.md](updating-gam.md).
+- **Upgrading from a release without the pinned project name:** the data lived
+  in `docker_webgam-data`. Copy it over once, then hand it to 10001:
+  `docker volume create webgam-data && docker run --rm -v docker_webgam-data:/from -v webgam-data:/to alpine sh -c 'cp -a /from/. /to/'`
+  followed by
+  `docker run --rm -u 0 --entrypoint chown -v webgam-data:/data/gam ghcr.io/ivancarlosti/webgam -R 10001:10001 /data/gam`.
 
 ## Troubleshooting
 
@@ -88,6 +105,8 @@ endpoint already sends `X-Accel-Buffering: no` for nginx.
 |---|---|
 | `configuration errors: …` at boot | Read every line; all problems are listed together. |
 | `database: cannot connect after 15 attempts` | Wrong host/credentials, or the database is not reachable from the container (`host.docker.internal` needs the compose `extra_hosts`). |
+| `gam: cannot create /data/gam/installs: permission denied` in a restart loop | The data volume still belongs to another UID (usually root, from a volume created by an older release). The shipped compose file repairs it through `data-init`, and the image entrypoint does the same — look for the `webgam: handing /data/gam to 10001:10001` line. For a hand-rolled container: `docker run --rm -u 0 --entrypoint chown -v webgam-data:/data/gam ghcr.io/ivancarlosti/webgam -R 10001:10001 /data/gam`. |
+| `down` fails with `network webgam_default has active endpoints`, or another stack lost its `docker_default` network | An older compose file without the pinned project name shared the `docker` project. Update the file and, until then, replace `down` with `docker compose -p docker rm -sf webgam`. |
 | `gam: no executable found` | The image lost `/opt/gam/current`; reinstall from the GAM page or rebuild. |
 | Verify reports `mismatch` | `GAMCFGSECTION` is not honoured; check that the section exists and the container is not overriding the environment. |
 | OAuth never finishes | Use interactive mode and paste the URL into a browser, then type the code; or switch the project to a service account. |

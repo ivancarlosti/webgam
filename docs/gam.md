@@ -18,6 +18,11 @@ GAM stores its configuration in one INI file, `gam.cfg`, divided into sections.
 /data/gam/downloads/               GAM's drive_dir
 ```
 
+Everything below `/data/gam` is owned by UID 10001 and mode `0700`. Docker never
+changes the owner of data already in a volume, so the image entrypoint (or the
+compose `data-init` service) hands a volume owned by another UID to 10001 before
+the application starts.
+
 The section carries:
 
 ```ini

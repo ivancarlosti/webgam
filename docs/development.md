@@ -45,8 +45,14 @@ Go binary or the image, otherwise the SPA falls back to "not embedded".
 
 ```bash
 docker build -t webgam:local .
-docker run --rm -p 3000:3000 --env-file docker/.env webgam:local
+docker run --rm -p 3000:3000 --env-file docker/.env \
+  -v webgam-dev-data:/data/gam webgam:local
 ```
+
+The entrypoint hands a fresh named volume to UID 10001 and drops to it before
+starting the server, so the container needs no `--user` or manual `chown`. Keep
+the `-v`: without it every run mounts a throwaway anonymous volume, and the
+sessions, projects and runtime GAM installs are gone when the container exits.
 
 The build fetches GAM (network), verifies its digest and smoke-tests it. Use
 `--build-arg GAM_VERSION=7.53.01` to pin a release.
