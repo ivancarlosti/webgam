@@ -76,7 +76,7 @@ LABEL org.opencontainers.image.title="webgam" \
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates libgcc-s1 \
+ && apt-get install -y --no-install-recommends ca-certificates libgcc-s1 gosu \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --gid 10001 webgam \
  && useradd --uid 10001 --gid 10001 --home-dir /data/gam --no-create-home --shell /usr/sbin/nologin webgam \
@@ -85,6 +85,9 @@ RUN apt-get update \
 
 COPY --from=gamfetch /opt/gam /opt/gam
 COPY --from=build /out/webgam /app/webgam
+# The entrypoint takes ownership of a data volume that is not owned by 10001 and
+# drops to UID 10001 before the application starts.
+COPY --chmod=0755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 ENV APP_PORT=3000 \
     APP_URL=http://localhost:3000 \
@@ -93,7 +96,10 @@ ENV APP_PORT=3000 \
     HOME=/data/gam
 
 EXPOSE 3000
-USER 10001:10001
+# No `USER 10001`: the entrypoint needs root to take ownership of a root-owned
+# volume and drops to 10001 before exec'ing the application. The published
+# compose file pins `user: "10001:10001"` and prepares the volume with its
+# one-shot data-init service, so there the app never starts as root.
 WORKDIR /app
 
 # The data volume holds gam.cfg, credentials, work directories and runtime
@@ -102,7 +108,8 @@ WORKDIR /app
 VOLUME ["/data/gam"]
 
 # The probe only needs the HTTP port; `webgam healthcheck` exits 1 on a non-200.
+# It calls the binary directly, so it never needs the entrypoint's chown.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
   CMD ["/app/webgam", "healthcheck"]
 
-ENTRYPOINT ["/app/webgam"]
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

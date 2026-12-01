@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -61,6 +62,11 @@ func run() error {
 		return err
 	}
 	if err := paths.EnsureBase(); err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			return fmt.Errorf("%w\nhint: %s is not writable by uid %d; the image entrypoint or the compose "+
+				"data-init service hands the volume to 10001 — see docs/setup.md#troubleshooting",
+				err, cfg.GAM.ConfigDir, os.Getuid())
+		}
 		return err
 	}
 	bootstrap(ctx, paths, log)
