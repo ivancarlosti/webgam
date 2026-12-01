@@ -1,0 +1,188 @@
+# API
+
+Two surfaces, one implementation:
+
+- **Console API** — `/api/...`, authenticated by the session cookie plus
+  `X-CSRF-Token`, used by the embedded SPA.
+- **Token API** — `/api/v1/...`, authenticated by
+  `Authorization: Bearer wg_...` (or `X-API-Token`), filtered by
+  `API_IP_ALLOWLIST` and the token's own CIDR list.
+
+Both speak JSON and never need a form post. Successful responses carry the
+payload itself; collections use a `{ "items": [...], "total": N }` envelope, and
+the run history adds the pagination echo:
+
+```json
+{ "items": [], "total": 128, "limit": 50, "offset": 0 }
+```
+
+Failures are always
+
+```json
+{ "error": { "code": "project_disabled", "message": "the project is disabled" } }
+```
+
+with `code` stable (see [error codes](#error-codes)) and `message` a
+human-readable English string the SPA replaces with its own translation.
+
+## Public endpoints
+
+| Method | Path | Body / query | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/healthz` | — | `200 {"status":"ok","database":true,"version":"..."}`, `503` when the database is unreachable. No auth; used by the healthcheck. |
+| `GET` | `/api/session` | — | Mode, `authenticated`, `user` (or `null`), `keycloak` flag, `defaults` (`theme`, `locale`, `locales`, `themes`), `app` (`version`, `commit`) and — only when reCAPTCHA is configured — `recaptcha.site_key`. Also seeds `webgam_csrf`. |
+| `POST` | `/api/session` | `{"login":"...","password":"...","captcha":"..."}` | Local login (`AUTH_METHOD=account`). Needs the `webgam_csrf` cookie seeded by the `GET` above, echoed in `X-CSRF-Token`. Sets `webgam_session`. |
+| `DELETE` | `/api/session` | — | Logout. |
+| `GET` | `/api/auth/keycloak/start` | — | Redirects to the identity provider. |
+| `GET` | `/api/auth/keycloak/callback` | `?code=&state=` | Finishes the OIDC flow and redirects back into the SPA. |
+| `GET` | `/api/meta` | — | Name, version, commit, locales, themes, database name. |
+
+## Console API
+
+Requires the session cookie; mutating calls also require `X-CSRF-Token` equal to
+the `webgam_csrf` cookie.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/stats` | Dashboard counters: `projects`, `enabled_projects`, `running`, `runs_24h`, `failed_24h`, `token_active`, `auth_mode`, `gam_available`, `gam_version`, `database_ok`. |
+| `GET` | `/api/gam` | GAM binary status: `available`, `path`, `version`, `checked_at`, `error`, `cached`. `?refresh=1` skips the ten-minute cache. |
+| `POST` | `/api/gam/refresh` | Force a fresh `gam version` probe. |
+| `GET` | `/api/projects` | Projects discovered in `gam.cfg` plus unmanaged/missing folders. |
+| `POST` | `/api/projects` | `{"slug":"acme","admin_email":"admin@acme.example","customer_id":"C01abcd2e"}` — creates the folder and the `[acme]` section. |
+| `GET` | `/api/projects/:slug` | One project. |
+| `PATCH` | `/api/projects/:slug` | `{"admin_email":"...","customer_id":"...","enabled":false}` — omitted fields are untouched. |
+| `POST` | `/api/projects/:slug/verify` | Runs `gam info domain`; returns `{"ok","exit_code","stdout","stderr","error"}`. |
+| `PUT` | `/api/projects/:slug/credentials/:kind` | Multipart upload (`file` field) of `client_secrets`, `service_account` or `oauth_token`; stored `0600`. |
+| `DELETE` | `/api/projects/:slug/credentials/:kind` | Removes one credential file. |
+| `GET` | `/api/runs` | History, newest first. `?project=&status=&limit=&offset=` |
+| `POST` | `/api/runs` | `{"project":"acme","command":"print users","argv":["print","users"],"interactive":false}` — `argv` wins over `command`. |
+| `GET` | `/api/runs/:id` | One run, live or stored. |
+| `POST` | `/api/runs/:id/cancel` | SIGTERM to the process group, SIGKILL five seconds later. |
+| `POST` | `/api/runs/:id/input` | `{"input":"y\n"}` — forwards a line to an interactive run. |
+| `GET` | `/api/runs/:id/stream` | Server-Sent Events. `?since=<sequence>` resumes. |
+| `GET` | `/api/settings` | `{"values":{...},"defaults":{...},"locales":[...],"themes":[...]}` |
+| `PUT` | `/api/settings` | The complete set of seven runtime settings in one body — a partial body fails validation (`invalid_request`), because the values that are sent replace the stored ones. Responds `{"values":{...},"defaults":{...}}`; the change is audited. |
+| `GET` | `/api/token` | Active token without the secret, plus `global_allowlist`. |
+| `POST` | `/api/token` | `{"name":"ci"}` — mints the singleton token. Responds `201 {"token":{...},"secret":"wg_..."}`: the only response that ever carries `secret`. |
+| `POST` | `/api/token/rotate` | New secret, same name and CIDRs. |
+| `DELETE` | `/api/token` | Revoke. |
+| `PUT` | `/api/token/network` | `{"allowed_cidrs":["10.0.0.0/8","2001:db8::/32"]}` |
+| `GET` | `/api/audit` | Audit trail, newest first. `?action=&project=&limit=&offset=`; each row is `id`, `at`, `operator`, `client_ip`, `action`, `project`, `target`, `detail`. |
+
+## Token API
+
+Same handlers, no cookies, no CSRF:
+
+```
+GET  /api/v1/health
+GET  /api/v1/version
+GET  /api/v1/projects
+GET  /api/v1/projects/:slug
+GET  /api/v1/runs
+POST /api/v1/runs
+GET  /api/v1/runs/:id
+POST /api/v1/runs/:id/cancel
+POST /api/v1/runs/:id/input
+GET  /api/v1/runs/:id/stream
+```
+
+The token API is read/execute only: projects, credentials, settings, tokens and
+the audit trail are console-only.
+
+## Streaming
+
+```
+GET /api/v1/runs/42/stream?since=0
+Content-Type: text/event-stream
+```
+
+```
+retry: 2000
+
+id: 1
+event: snapshot
+data: {"sequence":1,"type":"snapshot","status":"running","at":"2026-12-01T12:00:00Z"}
+
+id: 2
+event: stdout
+data: {"sequence":2,"type":"stdout","stream":"stdout","data":"Getting all Users ...","at":"..."}
+
+id: 3
+event: status
+data: {"sequence":3,"type":"status","status":"succeeded","exit_code":0,"at":"..."}
+
+id: 4
+event: end
+data: {"sequence":4,"type":"end","status":"succeeded","exit_code":0,"at":"..."}
+```
+
+- Event types: `snapshot` (state marker for a run this server is not attached
+  to), `stdout`, `stderr`, `status`, `end`.
+- The SSE `id` is the sequence number; reconnect with `?since=<last id>` to
+  resume without duplicates. A live run replays its in-memory buffer (the last
+  8192 events) and then follows the process.
+- A run that already finished on a previous process answers with one `snapshot`
+  and one `end` frame and closes; read `GET /api/runs/:id` for its stored output.
+- `end` carries `status`, `exit_code`, `error` and `truncated`; the stream
+  closes right after it.
+- `X-Accel-Buffering: no` is set so nginx does not buffer the frames.
+
+## Examples
+
+```bash
+BASE=http://localhost:3000
+TOKEN=wg_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+# list projects
+curl -s -H "Authorization: Bearer $TOKEN" $BASE/api/v1/projects | jq '.items[].slug'
+
+# start a run and follow it
+ID=$(curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+      -d '{"project":"acme","command":"print users"}' \
+      $BASE/api/v1/runs | jq -r .id)
+curl -sN -H "Authorization: Bearer $TOKEN" $BASE/api/v1/runs/$ID/stream
+
+# cancel it
+curl -s -X POST -H "Authorization: Bearer $TOKEN" $BASE/api/v1/runs/$ID/cancel
+```
+
+```bash
+# console login: the GET seeds webgam_csrf, the POST echoes it
+curl -s -c jar -b jar $BASE/api/session >/dev/null
+CSRF=$(awk '$6=="webgam_csrf"{print $7}' jar)
+curl -s -c jar -b jar -X POST -H 'Content-Type: application/json' \
+     -H "X-CSRF-Token: $CSRF" \
+     -d '{"login":"admin","password":"..."}' $BASE/api/session
+CSRF=$(awk '$6=="webgam_csrf"{print $7}' jar)
+
+# a cookie-authenticated settings update
+curl -s -b jar -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
+     -X PUT -d '{"default_theme":"dark","default_locale":"en-US","gam_timeout_seconds":300,
+               "gam_max_concurrent_runs":2,"gam_max_output_bytes":262144,
+               "retention_days":30,"allow_raw_commands":true}' \
+     $BASE/api/settings
+```
+
+## Error codes
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `unauthorized` | 401 | No session cookie, or a missing/invalid token. |
+| `invalid_credentials` | 401 | Wrong login or password. |
+| `captcha_failed` | 400 / 403 | reCAPTCHA token missing, rejected or scored too low. |
+| `rate_limited` | 429 | Too many failed logins inside the window. |
+| `csrf_failed` | 403 | `X-CSRF-Token` missing or different from the `webgam_csrf` cookie. |
+| `forbidden` / `ip_not_allowed` | 403 | Address outside the allow-lists, or a disabled capability. |
+| `project_unknown` | 404 / 409 | No such project, or the folder is not ready (refresh the list). |
+| `project_disabled` | 403 | The project is disabled in the console. |
+| `project_busy` | 409 | The project already has a run in flight. |
+| `run_finished` | 409 | Input or cancel arrived for a run that already ended. |
+| `not_found` | 404 | Unknown resource, or an unknown API path (JSON, not the SPA shell). |
+| `invalid_request` | 400 / 409 | Malformed body, bad argv, bad locale/theme, unknown credential kind — or, with 409, a `gam.cfg` section that already exists. |
+| `gam_rejected` | 400 | The command guard refused the arguments (see [gam.md](gam.md#command-guard)). |
+| `token_exists` / `token_missing` | 409 / 404 | A token already exists, or there is none to rotate. |
+| `gam_missing` | 503 | No executable GAM binary was found. |
+| `unavailable` | 503 | The database or the filesystem refused the operation. |
+| `internal_error` | 500 | Unexpected failure; the request id is in the log. |
+
+Every response carries `X-Request-Id`; the logs use the same value.

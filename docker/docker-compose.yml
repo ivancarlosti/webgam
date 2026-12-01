@@ -1,0 +1,34 @@
+# webgam — GAM plus its web console in a single container.
+#
+#   cd docker && cp .env.example .env     # fill in every CHANGE_ME value
+#   docker compose up -d
+#
+# Google credentials and the GAM projects live on the host in the `gam` folder
+# at the repository root and are bind-mounted read-write into the container:
+# webgam reads what you drop there and GAM writes oauth2.txt/cache into it.
+name: webgam
+
+services:
+  webgam:
+    image: ghcr.io/ivancarlosti/webgam:${WEBGAM_TAG:-latest}
+    # Uncomment to build the image locally instead of pulling the published one.
+    # build:
+    #   context: ..
+    #   dockerfile: Dockerfile
+    env_file: .env
+    ports:
+      - "${APP_PORT:-3000}:${APP_PORT:-3000}"
+    volumes:
+      # Host folder holding gam.cfg and projects/<slug>/credentials (GAMCFGDIR).
+      - ${GAM_HOST_DIR:-../gam}:/data/gam
+    extra_hosts:
+      # Makes a database running on the Docker host reachable as
+      # host.docker.internal from inside the container.
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/app/webgam", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s

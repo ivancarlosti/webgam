@@ -1,0 +1,39 @@
+# Build output. The folder itself stays tracked (with a placeholder) so a fresh
+# checkout still compiles: //go:embed needs web/dist to exist.
+/web/dist/*
+!/web/dist/.gitkeep
+/web/node_modules/
+*.test
+/webgam
+/dist/
+/bin/
+
+# Go
+*.exe
+*.so
+*.dylib
+vendor/
+
+# Environment files (the tracked template lives in docker/.env.example)
+.env
+.env.*
+!.env.example
+docker/.env
+
+# Google credentials and GAM state live in the mounted folder, never in git.
+# The folder itself stays tracked (README + placeholders) so a fresh checkout
+# has it ready for the bind mount.
+/gam/**
+!/gam/README.md
+!/gam/.gitkeep
+
+# Editors and OS noise
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.log
+/tmp/

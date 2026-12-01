@@ -1,0 +1,35 @@
+# Keep the context small and never let secrets into an image layer.
+# Required by the organisation standards: docs, plans, docker, .github.
+docs
+plans
+docker
+.github
+
+# Google credentials, GAM state and anything the operator dropped on the host.
+gam
+
+# VCS, CI and editor noise
+.git
+.gitignore
+.vscode
+.idea
+*.md
+*.log
+
+# Node and Go build artefacts (the Dockerfile builds both from source)
+web/node_modules
+web/dist
+web/.vite
+vendor
+*.test
+webgam
+dist
+bin
+tmp
+
+# Environment files: compose reads them at runtime, the image never needs them.
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
