@@ -143,6 +143,31 @@ the two blocking reasons: a disabled project (`project_disabled`) and
 `GAM_ALLOW_RAW_COMMANDS=false` (`action_blocked` on everything but the two
 inspection recipes).
 
+### The published container
+
+The image is what gets deployed, so exercise it once per release against a
+throwaway MySQL. The token has to allow the bridge gateway, because a published
+port NATs the request through it:
+
+```bash
+docker network create wgs-net
+docker run -d --name wgs-db --network wgs-net -e MYSQL_ROOT_PASSWORD=smoke \
+  -e MYSQL_DATABASE=webgam mysql:8.0
+docker run -d --name wgs-app --network wgs-net -p 3999:3999 \
+  -e ENCRYPTION_KEY=$(openssl rand -base64 32) -e AUTH_METHOD=account \
+  -e ACCOUNT_LOGIN=admin -e ACCOUNT_PASSWORD=smoke-pass-1234 \
+  -e APP_URL=http://localhost:3999 -e APP_PORT=3999 \
+  -e DB_HOST=wgs-db -e DB_NAME=webgam -e DB_USER=root -e DB_PASSWORD=smoke \
+  -e GAM_CONFIG_DIR=/data/gam ghcr.io/ivancarlosti/webgam:latest
+# then run the curl recipe above with BASE=http://localhost:3999 and
+# allowed_cidrs=["$(docker network inspect wgs-net --format '{{(index .IPAM.Config 0).Gateway}}')/32"]
+```
+
+An upgrade from 1.x is worth one run too: a database whose `api_tokens` table
+still has the `allowed_c_id_rs` column must come up with
+`"msg":"token allow-list column renamed"` in the log and keep the CIDR list it
+had — an empty list would mean "any address".
+
 ## CI
 
 `.github/workflows/build.yml` builds and publishes the image on a release (and
