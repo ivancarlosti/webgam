@@ -147,6 +147,7 @@ capture — and are rendered per project; no recipe has its own Go code path.
 | `inspect-user` | inspect | `info user`, `show calendars`, `show delegates` |
 | `inspect-drive` | inspect | `user ... show filelist` |
 | `inspect-domain` | inspect | `info domain`, `print groups`, `print ous`, `print licenses` |
+| `list-users-groups` | inspect | `print users fields primaryEmail,fullname`, `print groups fields email,name` |
 | `add-user-to-group` | groups | `update group ... add member`, `info group` |
 | `offboard-user` | groups | `user ... delete groups`, `update group ... add member`, `info group` |
 | `move-drive-shared` | drive | `user ... move drivefile root shareddriveparentid ... mergewithparent`, `print shareddrives` |
@@ -155,6 +156,31 @@ capture — and are rendered per project; no recipe has its own Go code path.
 | `transfer-calendars` | calendars | `show calendars`, `calendars ... transfer ownership`, `show settings` |
 | `add-delegate` | gmail | `user ... delegate to`, `show delegates` |
 | `remove-delegate` | gmail | `user ... delete delegate`, `show delegates` |
+
+### The directory behind the parameter pickers
+
+The Actions page suggests addresses instead of asking operators to remember
+them. `GET /api/projects/:slug/directory` runs the same two listings as
+`list-users-groups` and returns `users` and `groups`, each an array of
+`{email, name}`:
+
+- both commands are `print`, and `printDirectory` runs them through
+  `gam.Validate(argv, false)` first, so the endpoint stays usable while
+  `GAM_ALLOW_RAW_COMMANDS` is false;
+- the answer is cached per project for five minutes; `?refresh=1` (the refresh
+  button) bypasses the cache;
+- each command is capped at `min(GAM_TIMEOUT_SECONDS, 2m)`, an 8 MiB stdout
+  buffer and 20 000 parsed rows. `truncated: true` tells the page that the list
+  is incomplete; the inputs still accept a typed address;
+- when one of the two commands fails the other list is returned, with the
+  failure in `error`, so a group-only problem never hides the users;
+- `parseDirectoryCSV` finds the address by value rather than by column, skips
+  duplicates case-insensitively and sorts by address. A leading progress line, a
+  different header order or a single-column listing all parse.
+
+The SPA renders one `<datalist>` per kind and shares it across every card, so a
+large directory costs two option lists instead of one per action. Without a
+directory the parameters are plain text fields, exactly as before.
 
 ### Why the Drive listing is its own recipe
 
@@ -170,7 +196,7 @@ only the newest 160 000 characters (see [api.md](api.md#streaming)).
 
 | Placeholder | Value |
 | --- | --- |
-| `{{param}}` | one validated parameter: email, Drive ID, calendar ID or free text |
+| `{{param}}` | one validated parameter: an address (email, user or group), a Drive ID, a calendar ID or free text |
 | `{{user.local}}` / `{{user.domain}}` | the two halves of the `user` parameter |
 | `{{stamp}}` | UTC `20060102-150405`, for names that must be unique |
 | `{{captured.<name>}}` | a value scraped from an earlier step's stdout |

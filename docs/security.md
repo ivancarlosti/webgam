@@ -117,17 +117,23 @@ same argv through the same guard as a typed command, with the same credentials.
 - **The token API reaches them too.** A stolen token can run `transfer-drive` or
   `offboard-user` against any enabled project, so the IP allow-lists and
   `GAM_ALLOW_RAW_COMMANDS=false` matter more than before: with strict mode on,
-  only the three inspection recipes are offered (`action_blocked` for the rest).
+  only the inspection recipes are offered (`action_blocked` for the rest).
 - **Parameters cannot become a command.** Values are validated per kind (email,
-  Drive ID, calendar ID, free text), rejected when they contain control
-  characters or start with `-`, and inserted as a single argv element. Nothing is
-  re-parsed and no shell is involved.
+  user, group, Drive ID, calendar ID, free text), rejected when they contain
+  control characters or start with `-`, and inserted as a single argv element.
+  Nothing is re-parsed and no shell is involved.
 - **Output is scraped, and that is contained.** Only `move-drive-new-shared`
   reads a value back (the Shared Drive ID). A malformed scrape aborts the run
   before the step that would use it, so a wrong ID can never reach an ACL call.
 - **Everything is audited.** Each action is a run: `run.start` on the way in and
   the final status on the way out, with the recipe name in the target. A project
   delete adds `project.delete`.
+
+The parameter pickers read `GET /api/projects/:slug/directory`, a console-only
+endpoint: it runs the two `print` listings through `gam.Validate(argv, false)`,
+so it is read-only by construction, and the token API does not expose it. The
+listing is cached for five minutes and capped in time, bytes and rows, so it
+cannot be turned into a way to hold a GAM process open.
 
 ## Command injection
 

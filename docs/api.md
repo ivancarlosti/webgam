@@ -55,6 +55,7 @@ the `webgam_csrf` cookie.
 | `POST` | `/api/projects/:slug/verify` | Runs `gam info domain`; returns `{"ok","exit_code","stdout","stderr","error"}`. |
 | `GET` | `/api/projects/:slug/actions` | The preprogrammed GAM recipes with their parameters, steps, `destructive`, `requires_raw`, `min_timeout_seconds`, `timeout_ok` and — when blocked — `blocked_code` / `blocked_reason`. |
 | `POST` | `/api/projects/:slug/actions/:action` | `{"params":{"user":"jane@example.com"},"confirmed":true}` — renders the recipe and starts one multi-step run. Answers `201` with the run. Destructive recipes need `confirmed: true`. |
+| `GET` | `/api/projects/:slug/directory` | The users and groups behind the action parameter pickers: `{"users":[{"email","name"}],"groups":[{"email","name"}],"fetched_at","cached","truncated","error"}`. Cached for five minutes; `?refresh=1` bypasses the cache. A partial failure comes back in `error` while the other list is still returned. |
 | `PUT` | `/api/projects/:slug/credentials/:kind` | Multipart upload (`file` field) of `client_secrets`, `service_account` or `oauth_token`; stored `0600`. |
 | `DELETE` | `/api/projects/:slug/credentials/:kind` | Removes one credential file. |
 | `GET` | `/api/runs` | History, newest first. `?project=&status=&limit=&offset=` |
@@ -64,7 +65,7 @@ the `webgam_csrf` cookie.
 | `POST` | `/api/runs/:id/input` | `{"input":"y\n"}` — forwards a line to an interactive run. |
 | `GET` | `/api/runs/:id/stream` | Server-Sent Events. `?since=<sequence>` resumes. |
 | `GET` | `/api/settings` | `{"values":{...},"defaults":{...},"locales":[...],"themes":[...]}` |
-| `PUT` | `/api/settings` | The complete set of seven runtime settings in one body — a partial body fails validation (`invalid_request`), because the values that are sent replace the stored ones. Responds `{"values":{...},"defaults":{...}}`; the change is audited. |
+| `PUT` | `/api/settings` | The complete set of seven runtime settings in one body — a partial body fails validation (`invalid_request`), because the values that are sent replace the stored ones. Answers the same shape as `GET /api/settings` (`values`, `defaults`, `locales`, `themes`), so the form keeps its theme and language options after a save; the change is audited. |
 | `GET` | `/api/tokens` | Every token without its secret, oldest first: `{"items":[...],"total":N}`. A revoked token stays with `active: false` and its `revoked_at`. A row is `id`, `name`, `labels`, `prefix`, `allowed_cidrs`, `has_allowlist`, `created_by`, `created_at`, `rotated_at`, `last_used_at`, `last_used_ip`, `revoked_at`, `active`. |
 | `POST` | `/api/tokens` | `{"name":"ci","labels":["ci","monitoring"],"allowed_cidrs":["10.0.0.0/8"]}` — every field is optional: an empty `name` defaults to the prefix, empty CIDRs accept any address. A name is unique. Answers `201 {"token":{...},"secret":"wg_..."}`, the only response that ever carries `secret`. |
 | `PATCH` | `/api/tokens/:id` | `{"name":"ci-2","labels":["ci"],"allowed_cidrs":[]}` — omitted fields are untouched and an empty `allowed_cidrs` clears the list. Answers `200` with the updated row; the secret keeps working. |
@@ -92,8 +93,8 @@ GET  /api/v1/runs/:id/stream
 ```
 
 The token API is read/execute only: deleting a project, credentials, settings,
-tokens and the audit trail are console-only. The recipes themselves are
-reachable, destructive ones included — see
+tokens, the audit trail and the parameter directory are console-only. The
+recipes themselves are reachable, destructive ones included — see
 [security.md](security.md#preprogrammed-actions).
 
 ## Streaming
@@ -186,6 +187,10 @@ curl -s -o /dev/null -w '%{http_code}\n' -b jar -H "X-CSRF-Token: $CSRF" \
 
 # list the preprogrammed actions of a project
 curl -s -b jar $BASE/api/projects/acme/actions | jq '.items[] | {id, available, destructive}'
+
+# the parameter pickers: users and groups of the project
+curl -s -b jar "$BASE/api/projects/acme/directory?refresh=1" \
+     | jq '{users: (.users|length), groups: (.groups|length), truncated}'
 ```
 
 ```bash

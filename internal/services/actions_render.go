@@ -84,7 +84,7 @@ func actionValue(param ActionParam, raw string) (string, error) {
 		return "", BadRequest(CodeInvalidRequest, "%s cannot start with '-'", param.Name)
 	}
 	switch param.Kind {
-	case ParamEmail:
+	case ParamEmail, ParamUser, ParamGroup:
 		if !emailPattern.MatchString(value) {
 			return "", BadRequest(CodeInvalidRequest, "%s is not an email address", param.Name)
 		}

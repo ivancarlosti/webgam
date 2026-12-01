@@ -39,7 +39,14 @@ const localeOptions = (locales: string[] | undefined): { value: string; label: s
   }))
 
 function apply(payload: SettingsPayload) {
-  settings.value = payload
+  // A save answers the same shape as a read, but the merge keeps the form
+  // usable even against a server that only returns the values: replacing the
+  // object outright would leave both selects without options.
+  settings.value = {
+    ...payload,
+    locales: payload.locales ?? settings.value?.locales,
+    themes: payload.themes ?? settings.value?.themes,
+  }
   Object.assign(form, payload.values)
 }
 

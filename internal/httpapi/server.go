@@ -122,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	console.POST("/projects/:slug/verify", s.verifyProject)
 	console.GET("/projects/:slug/actions", s.listActions)
 	console.POST("/projects/:slug/actions/:action", s.runAction)
+	console.GET("/projects/:slug/directory", s.getDirectory)
 	console.PUT("/projects/:slug/credentials/:kind", s.uploadCredential)
 	console.DELETE("/projects/:slug/credentials/:kind", s.deleteCredential)
 	console.GET("/runs", s.listRuns)

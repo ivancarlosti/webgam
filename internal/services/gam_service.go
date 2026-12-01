@@ -46,6 +46,11 @@ type GAMService struct {
 	mu      sync.Mutex
 	info    GAMInfo
 	checked time.Time
+
+	// dirMu guards dirCache, the short-lived directory listings behind the
+	// parameter pickers. The cache is per project and bounded by directoryTTL.
+	dirMu    sync.Mutex
+	dirCache map[string]directoryCacheEntry
 }
 
 // NewGAM returns the binary service.

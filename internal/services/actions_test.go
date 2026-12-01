@@ -51,7 +51,7 @@ func TestCatalogIsConsistent(t *testing.T) {
 		for _, param := range action.Params {
 			allowed[param.Name] = true
 			switch param.Kind {
-			case ParamEmail, ParamDrive, ParamCalendar, ParamText:
+			case ParamEmail, ParamUser, ParamGroup, ParamDrive, ParamCalendar, ParamText:
 			default:
 				t.Errorf("action %q: parameter %q has an unknown kind %q", action.ID, param.Name, param.Kind)
 			}
@@ -148,5 +148,52 @@ func TestDriveListingIsItsOwnRecipe(t *testing.T) {
 	}
 	if drive.MinTimeoutSeconds < 300 {
 		t.Errorf("inspect-drive min_timeout_seconds = %d, want at least 300", drive.MinTimeoutSeconds)
+	}
+}
+
+// TestUserAndGroupParamsUseThePickerKinds locks the split that lets the SPA
+// attach the directory: a value the operator types as a person or a group is
+// declared as such, not as free text.
+func TestUserAndGroupParamsUseThePickerKinds(t *testing.T) {
+	want := map[string]string{
+		"user":     ParamUser,
+		"target":   ParamUser,
+		"delegate": ParamUser,
+		"group":    ParamGroup,
+	}
+	for _, action := range actionsCatalog {
+		for _, param := range action.Params {
+			if kind, ok := want[param.Name]; ok && param.Kind != kind {
+				t.Errorf("action %q: parameter %q has kind %q, want %q",
+					action.ID, param.Name, param.Kind, kind)
+			}
+		}
+	}
+}
+
+// TestDirectoryRecipe pins the two listings the pickers depend on and the fact
+// that they are read-only, so they stay available in strict mode.
+func TestDirectoryRecipe(t *testing.T) {
+	action, ok := actionByID("list-users-groups")
+	if !ok {
+		t.Fatal("list-users-groups is missing from the catalogue")
+	}
+	if action.Category != CategoryInspect {
+		t.Errorf("category = %q, want %q", action.Category, CategoryInspect)
+	}
+	if actionRequiresRaw(action) {
+		t.Error("the directory listing must run in strict mode")
+	}
+	want := [][]string{
+		{"print", "users", "fields", "primaryEmail,fullname"},
+		{"print", "groups", "fields", "email,name"},
+	}
+	if len(action.Steps) != len(want) {
+		t.Fatalf("%d steps, want %d", len(action.Steps), len(want))
+	}
+	for index, argv := range want {
+		if strings.Join(action.Steps[index].Argv, " ") != strings.Join(argv, " ") {
+			t.Errorf("step %d argv = %v, want %v", index+1, action.Steps[index].Argv, argv)
+		}
 	}
 }

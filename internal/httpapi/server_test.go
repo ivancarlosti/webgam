@@ -9,7 +9,24 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/ivancarlosti/webgam/internal/config"
+	"github.com/ivancarlosti/webgam/internal/services"
 )
+
+// TestSettingsPayloadCarriesTheFormOptions guards the regression behind the
+// blanked selects: a save answers the same shape as a read, options included.
+func TestSettingsPayloadCarriesTheFormOptions(t *testing.T) {
+	server := &Server{settings: services.NewSettings(nil, &config.Config{})}
+	payload := server.settingsPayload(services.Values{DefaultTheme: "dark"})
+	for _, key := range []string{"values", "defaults", "locales", "themes"} {
+		if _, ok := payload[key]; !ok {
+			t.Errorf("the payload has no %q: %v", key, payload)
+		}
+	}
+	values, ok := payload["values"].(services.Values)
+	if !ok || values.DefaultTheme != "dark" {
+		t.Errorf("values = %#v", payload["values"])
+	}
+}
 
 func TestSafeRedirect(t *testing.T) {
 	cases := map[string]string{

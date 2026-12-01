@@ -28,9 +28,9 @@ python3 -m py_compile scripts/gamfetch.py scripts/gamfetch_lib.py
 | Package | What is covered |
 | --- | --- |
 | `internal/gam` | `Split`/`Join` quoting round-trips, the command guard (token limits, `select`, `config save`, strict mode), `RequiresRaw`, `gam.cfg` read/patch/remove/write preserving comments, slug rules. |
-| `internal/services` | The action catalogue (unique ids, known placeholders, a capture is read before it is used, every step passes the guard, read-only recipes work in strict mode), parameter validation and placeholder rendering, the captured-value substitution, the per-step transcript buffers, the folder-purge guard that refuses the mount layout, and the token helpers (label parsing and rendering, name derivation, CIDR parsing and error messages). |
+| `internal/services` | The action catalogue (unique ids, known placeholders, a capture is read before it is used, every step passes the guard, read-only recipes work in strict mode, user/group parameters carry the picker kinds), parameter validation and placeholder rendering, the captured-value substitution, the directory CSV parser (header or headerless, quoted commas, duplicates, limits, strict-mode commands), the per-step transcript buffers, the folder-purge guard that refuses the mount layout, and the token helpers (label parsing and rendering, name derivation, CIDR parsing and error messages). |
 | `internal/config` | Validation of the whole environment: missing `ENCRYPTION_KEY`, placeholder passwords, bad locale/theme, bad CIDR lists, `AUTH_METHOD` requirements. |
-| `internal/httpapi` | `safeRedirect` (open-redirect attempts), `bearerSecret` (`Authorization` vs `X-API-Token`), query parsing. |
+| `internal/httpapi` | `safeRedirect` (open-redirect attempts), `bearerSecret` (`Authorization` vs `X-API-Token`), query parsing, the settings payload that keeps `locales`/`themes` in a save response. |
 | `internal/netutil` | The IP/CIDR set behind `TRUSTED_PROXIES` and the token's `allowed_cidrs`. |
 
 The database-backed paths (project delete, run persistence) are **not** unit

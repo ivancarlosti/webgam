@@ -8,9 +8,12 @@ import (
 )
 
 // Parameter kinds a recipe can declare. The kind decides how the value is
-// validated before it becomes an argv token.
+// validated before it becomes an argv token. ParamUser and ParamGroup are
+// validated like an address and tell the UI to offer the project directory.
 const (
 	ParamEmail    = "email"
+	ParamUser     = "user"
+	ParamGroup    = "group"
 	ParamDrive    = "drive"
 	ParamCalendar = "calendar"
 	ParamText     = "text"

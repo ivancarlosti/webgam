@@ -96,7 +96,7 @@ export interface DeleteProjectInput {
   delete_files?: boolean
 }
 
-export type ActionParamKind = 'email' | 'drive' | 'calendar' | 'text'
+export type ActionParamKind = 'email' | 'user' | 'group' | 'drive' | 'calendar' | 'text'
 
 // ActionParam is one input of a preprogrammed action. The labels come from the
 // server in English: they name GAM concepts, not console chrome.
@@ -136,6 +136,24 @@ export interface ActionView {
 export interface StartActionInput {
   params?: Record<string, string>
   confirmed?: boolean
+}
+
+// DirectoryEntry is one person or group the action parameter pickers suggest.
+export interface DirectoryEntry {
+  email: string
+  name?: string
+}
+
+// DirectoryPayload is the cached listing of one project. error is set when one
+// of the two GAM listings failed: the other list is still usable, and the
+// parameter falls back to plain text.
+export interface DirectoryPayload {
+  users: DirectoryEntry[]
+  groups: DirectoryEntry[]
+  fetched_at: string
+  cached: boolean
+  truncated: boolean
+  error?: string
 }
 
 export interface VerifyResult {
@@ -333,6 +351,11 @@ export const api = {
     request<void>('DELETE', `/api/projects/${encodeURIComponent(slug)}`, input),
   actions: (slug: string) =>
     request<Paged<ActionView>>('GET', `/api/projects/${encodeURIComponent(slug)}/actions`),
+  directory: (slug: string, refresh = false) =>
+    request<DirectoryPayload>(
+      'GET',
+      `/api/projects/${encodeURIComponent(slug)}/directory${refresh ? '?refresh=1' : ''}`,
+    ),
   runAction: (slug: string, action: string, input: StartActionInput = {}) =>
     request<Run>(
       'POST',

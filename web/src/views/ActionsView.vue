@@ -8,7 +8,9 @@ import {
   api,
   errorMessage,
   streamRun,
+  type ActionParam,
   type ActionView,
+  type DirectoryPayload,
   type Project,
   type RunEvent,
 } from '@/lib/api'
@@ -35,13 +37,24 @@ const actionParams = reactive<Record<string, Record<string, string>>>({})
 const actionConfirmed = reactive<Record<string, boolean>>({})
 const actionRunning = ref('')
 
+// The directory feeds the user/group suggestions. A failure is not fatal: the
+// inputs stay plain text fields, which is why the error is kept here rather
+// than raised as a page-level failure.
+const directory = ref<DirectoryPayload | null>(null)
+const directoryError = ref('')
+const loadingDirectory = ref(false)
+
 const output = createTerminalOutput()
 const { lines: outputLines, trimmed: outputTrimmed } = output
 
 const project = computed(() => projects.value.find((item) => item.slug === activeSlug.value) ?? null)
 const projectMissing = computed(() => !!activeSlug.value && !project.value)
+const directoryUsers = computed(() => directory.value?.users ?? [])
+const directoryGroups = computed(() => directory.value?.groups ?? [])
 
 let detach: (() => void) | null = null
+// directorySequence drops the answer of a project the operator already left.
+let directorySequence = 0
 
 // categoryLabel names an action category. Every key is spelled out so the i18n
 // check sees them: a computed key would silently rot.
@@ -120,6 +133,57 @@ async function loadActions() {
   } finally {
     loadingActions.value = false
   }
+}
+
+// loadDirectory fills the suggestion lists for the selected project. The
+// sequence guard keeps a slow answer from an old project out of the new form.
+async function loadDirectory(refresh = false) {
+  const slug = activeSlug.value
+  if (!slug) {
+    directorySequence += 1
+    directory.value = null
+    directoryError.value = ''
+    return
+  }
+  const sequence = ++directorySequence
+  loadingDirectory.value = true
+  directoryError.value = ''
+  try {
+    const payload = await api.directory(slug, refresh)
+    if (sequence !== directorySequence) {
+      return
+    }
+    directory.value = payload
+  } catch (error) {
+    if (sequence !== directorySequence) {
+      return
+    }
+    directory.value = null
+    directoryError.value = errorMessage(error)
+  } finally {
+    if (sequence === directorySequence) {
+      loadingDirectory.value = false
+    }
+  }
+}
+
+// paramListId points a parameter at the shared datalist. One list per kind is
+// deliberate: a large domain must not produce one copy per action card.
+function paramListId(param: ActionParam): string | undefined {
+  if (param.kind === 'user') {
+    return 'directory-users'
+  }
+  if (param.kind === 'group') {
+    return 'directory-groups'
+  }
+  return undefined
+}
+
+// paramInputType keeps the browser keyboard and validation on addresses.
+function paramInputType(param: ActionParam): string {
+  return param.kind === 'text' || param.kind === 'drive' || param.kind === 'calendar'
+    ? 'text'
+    : 'email'
 }
 
 function select(slug: string) {
@@ -246,6 +310,7 @@ watch(
     }
     resetRun()
     void loadActions()
+    void loadDirectory()
   },
   { immediate: true },
 )
@@ -294,6 +359,41 @@ void loadProjects()
           <span class="mono small">{{ project.admin_email || '—' }}</span>
         </div>
       </div>
+
+      <div v-if="activeSlug && !projectMissing" class="row small muted">
+        <span>{{ t('actions.directory') }}</span>
+        <span v-if="loadingDirectory">· {{ t('common.loading') }}</span>
+        <span v-else-if="directory">
+          · {{ t('actions.directoryUsers') }} {{ directory.users.length }} ·
+          {{ t('actions.directoryGroups') }} {{ directory.groups.length }}
+        </span>
+        <span v-else>· {{ t('actions.directoryMissing') }}</span>
+        <div class="spacer"></div>
+        <button type="button" :disabled="loadingDirectory" @click="loadDirectory(true)">
+          {{ t('actions.directoryRefresh') }}
+        </button>
+      </div>
+
+      <p v-if="directoryError" class="notice warn small">
+        {{ t('actions.directoryError') }} {{ directoryError }}
+      </p>
+      <p v-else-if="directory?.error" class="notice warn small">
+        {{ t('actions.directoryError') }} {{ directory.error }}
+      </p>
+      <p v-if="directory?.truncated" class="notice warn small">
+        {{ t('actions.directoryTruncated') }}
+      </p>
+
+      <datalist id="directory-users">
+        <option v-for="entry in directoryUsers" :key="entry.email" :value="entry.email">
+          {{ entry.name || entry.email }}
+        </option>
+      </datalist>
+      <datalist id="directory-groups">
+        <option v-for="entry in directoryGroups" :key="entry.email" :value="entry.email">
+          {{ entry.name || entry.email }}
+        </option>
+      </datalist>
 
       <p v-if="projectMissing" class="notice warn small">{{ t('actions.unknownProject') }}</p>
       <p v-if="project?.warnings?.length" class="notice warn small">
@@ -347,7 +447,8 @@ void loadProjects()
               {{ param.label }}<template v-if="param.required"> *</template>
               <input
                 v-model="actionParams[action.id][param.name]"
-                :type="param.kind === 'email' ? 'email' : 'text'"
+                :list="paramListId(param)"
+                :type="paramInputType(param)"
                 :placeholder="param.placeholder"
                 :disabled="!action.available || !!actionRunning"
                 autocomplete="off"

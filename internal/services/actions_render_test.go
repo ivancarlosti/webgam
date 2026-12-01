@@ -39,6 +39,35 @@ func TestActionValuesDerivesAndValidates(t *testing.T) {
 	}
 }
 
+// TestActionValuesUserAndGroupKinds pins the picker kinds to the same address
+// validation as a plain email: the UI suggests values, the server still proves
+// each one is an address.
+func TestActionValuesUserAndGroupKinds(t *testing.T) {
+	action, ok := actionByID("add-user-to-group")
+	if !ok {
+		t.Fatal("add-user-to-group is missing from the catalog")
+	}
+	values, err := actionValues(action, map[string]string{
+		"user": "jane@example.com", "group": "team@example.com",
+	})
+	if err != nil {
+		t.Fatalf("actionValues: %v", err)
+	}
+	if values["user"] != "jane@example.com" || values["group"] != "team@example.com" {
+		t.Errorf("values = %q / %q", values["user"], values["group"])
+	}
+	bad := []map[string]string{
+		{"user": "jane", "group": "team@example.com"},
+		{"user": "jane@example.com", "group": "team"},
+		{"user": "jane@example.com", "group": "-team@example.com"},
+	}
+	for _, params := range bad {
+		if _, err := actionValues(action, params); err == nil {
+			t.Errorf("%v: expected an error", params)
+		}
+	}
+}
+
 func TestActionValuesKinds(t *testing.T) {
 	drive, ok := actionByID("move-drive-shared")
 	if !ok {

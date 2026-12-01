@@ -32,7 +32,7 @@ var actionsCatalog = []Action{
 		Summary:           "Read-only sweep: account and licence, calendars and mail delegates.",
 		MinTimeoutSeconds: 120,
 		Params: []ActionParam{
-			{Name: "user", Label: "User", Kind: ParamEmail, Required: true, Placeholder: "jane@example.com"},
+			{Name: "user", Label: "User", Kind: ParamUser, Required: true, Placeholder: "jane@example.com"},
 		},
 		Steps: []ActionStep{
 			{Title: "Account, licence and groups", Argv: []string{"info", "user", "{{user}}"}},
@@ -54,13 +54,24 @@ var actionsCatalog = []Action{
 		},
 	},
 	{
+		ID:                "list-users-groups",
+		Category:          CategoryInspect,
+		Title:             "List users and groups",
+		Summary:           "Read-only directory listing: every user and every group in the domain, as CSV.",
+		MinTimeoutSeconds: 120,
+		Steps: []ActionStep{
+			{Title: "Users", Argv: []string{"print", "users", "fields", "primaryEmail,fullname"}},
+			{Title: "Groups", Argv: []string{"print", "groups", "fields", "email,name"}},
+		},
+	},
+	{
 		ID:                "inspect-drive",
 		Category:          CategoryInspect,
 		Title:             "List a user's Drive files",
 		Summary:           "Read-only listing of every file in My Drive. A large drive prints a lot of output and can take minutes.",
 		MinTimeoutSeconds: 300,
 		Params: []ActionParam{
-			{Name: "user", Label: "User", Kind: ParamEmail, Required: true, Placeholder: "jane@example.com"},
+			{Name: "user", Label: "User", Kind: ParamUser, Required: true, Placeholder: "jane@example.com"},
 		},
 		Steps: []ActionStep{
 			{Title: "Drive files", Argv: []string{"user", "{{user}}", "show", "filelist"}},
@@ -74,8 +85,8 @@ var actionsCatalog = []Action{
 		Destructive:       true,
 		MinTimeoutSeconds: 120,
 		Params: []ActionParam{
-			{Name: "user", Label: "User", Kind: ParamEmail, Required: true, Placeholder: "jane@example.com"},
-			{Name: "group", Label: "Group", Kind: ParamEmail, Required: true, Placeholder: "team@example.com"},
+			{Name: "user", Label: "User", Kind: ParamUser, Required: true, Placeholder: "jane@example.com"},
+			{Name: "group", Label: "Group", Kind: ParamGroup, Required: true, Placeholder: "team@example.com"},
 		},
 		Steps: []ActionStep{
 			{Title: "Add the member", Argv: []string{"update", "group", "{{group}}", "add", "member", "{{user}}"}},
@@ -90,8 +101,8 @@ var actionsCatalog = []Action{
 		Destructive:       true,
 		MinTimeoutSeconds: 180,
 		Params: []ActionParam{
-			{Name: "user", Label: "User", Kind: ParamEmail, Required: true, Placeholder: "jane@example.com"},
-			{Name: "group", Label: "Redirect group", Kind: ParamEmail, Required: true, Placeholder: "redirect@example.com",
+			{Name: "user", Label: "User", Kind: ParamUser, Required: true, Placeholder: "jane@example.com"},
+			{Name: "group", Label: "Redirect group", Kind: ParamGroup, Required: true, Placeholder: "redirect@example.com",
 				Help: "The group that keeps receiving the user's mail and files."},
 		},
 		Steps: []ActionStep{
@@ -109,7 +120,7 @@ var actionsCatalog = []Action{
 		Destructive:       true,
 		MinTimeoutSeconds: 300,
 		Params: []ActionParam{
-			{Name: "user", Label: "User", Kind: ParamEmail, Required: true, Placeholder: "jane@example.com"},
+			{Name: "user", Label: "User", Kind: ParamUser, Required: true, Placeholder: "jane@example.com"},
 			{Name: "shared_drive", Label: "Shared Drive ID", Kind: ParamDrive, Required: true, Placeholder: "0AJAbc123",
 				Help: "The user must already be an organizer of the Shared Drive."},
 		},
@@ -128,7 +139,7 @@ var actionsCatalog = []Action{
 		Destructive:       true,
 		MinTimeoutSeconds: 600,
 		Params: []ActionParam{
-			{Name: "user", Label: "User", Kind: ParamEmail, Required: true, Placeholder: "jane@example.com"},
+			{Name: "user", Label: "User", Kind: ParamUser, Required: true, Placeholder: "jane@example.com"},
 			{Name: "name", Label: "Shared Drive name", Kind: ParamText, Required: true,
 				Placeholder: "Archive Jane Doe", Help: "The new drive is created by the console's admin account."},
 		},
@@ -155,8 +166,8 @@ var actionsCatalog = []Action{
 		Destructive:       true,
 		MinTimeoutSeconds: 600,
 		Params: []ActionParam{
-			{Name: "user", Label: "From user", Kind: ParamEmail, Required: true, Placeholder: "jane@example.com"},
-			{Name: "target", Label: "To user", Kind: ParamEmail, Required: true, Placeholder: "manager@example.com"},
+			{Name: "user", Label: "From user", Kind: ParamUser, Required: true, Placeholder: "jane@example.com"},
+			{Name: "target", Label: "To user", Kind: ParamUser, Required: true, Placeholder: "manager@example.com"},
 		},
 		Steps: []ActionStep{
 			{Title: "Transfer ownership", Argv: []string{"user", "{{user}}", "transfer", "drive", "{{target}}"}},
@@ -172,11 +183,11 @@ var actionsCatalog = []Action{
 		Destructive:       true,
 		MinTimeoutSeconds: 120,
 		Params: []ActionParam{
-			{Name: "user", Label: "User", Kind: ParamEmail, Required: true, Placeholder: "jane@example.com"},
+			{Name: "user", Label: "User", Kind: ParamUser, Required: true, Placeholder: "jane@example.com"},
 			{Name: "calendar", Label: "Calendar ID", Kind: ParamCalendar, Required: true,
 				Placeholder: "abc123@group.calendar.google.com",
 				Help:        "Copy the ID from the calendar list the first step prints."},
-			{Name: "target", Label: "New owner", Kind: ParamEmail, Required: true, Placeholder: "manager@example.com"},
+			{Name: "target", Label: "New owner", Kind: ParamUser, Required: true, Placeholder: "manager@example.com"},
 		},
 		Steps: []ActionStep{
 			{Title: "List the user's calendars", Argv: []string{"user", "{{user}}", "show", "calendars"}},
@@ -193,8 +204,8 @@ var actionsCatalog = []Action{
 		Destructive:       true,
 		MinTimeoutSeconds: 120,
 		Params: []ActionParam{
-			{Name: "user", Label: "Mailbox owner", Kind: ParamEmail, Required: true, Placeholder: "jane@example.com"},
-			{Name: "delegate", Label: "Delegate", Kind: ParamEmail, Required: true, Placeholder: "assistant@example.com"},
+			{Name: "user", Label: "Mailbox owner", Kind: ParamUser, Required: true, Placeholder: "jane@example.com"},
+			{Name: "delegate", Label: "Delegate", Kind: ParamUser, Required: true, Placeholder: "assistant@example.com"},
 		},
 		Steps: []ActionStep{
 			{Title: "Add the delegate", Argv: []string{"user", "{{user}}", "delegate", "to", "{{delegate}}"}},
@@ -210,8 +221,8 @@ var actionsCatalog = []Action{
 		Destructive:       true,
 		MinTimeoutSeconds: 120,
 		Params: []ActionParam{
-			{Name: "user", Label: "Mailbox owner", Kind: ParamEmail, Required: true, Placeholder: "jane@example.com"},
-			{Name: "delegate", Label: "Delegate", Kind: ParamEmail, Required: true, Placeholder: "assistant@example.com"},
+			{Name: "user", Label: "Mailbox owner", Kind: ParamUser, Required: true, Placeholder: "jane@example.com"},
+			{Name: "delegate", Label: "Delegate", Kind: ParamUser, Required: true, Placeholder: "assistant@example.com"},
 		},
 		Steps: []ActionStep{
 			{Title: "Remove the delegate", Argv: []string{"user", "{{user}}", "delete", "delegate", "{{delegate}}"}},

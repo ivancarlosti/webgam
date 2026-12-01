@@ -35,14 +35,22 @@ func (s *Server) gamRefresh(c *gin.Context) {
 	s.ok(c, s.gam.Info(c.Request.Context(), true))
 }
 
-// getSettings returns the effective values and the environment defaults.
-func (s *Server) getSettings(c *gin.Context) {
-	s.ok(c, gin.H{
-		"values":   s.settings.Values(),
+// settingsPayload is the body of both settings endpoints. A save answers the
+// same shape as a read, because the form draws its theme and language options
+// from this payload: a shorter reply would empty both selects.
+func (s *Server) settingsPayload(values services.Values) gin.H {
+	return gin.H{
+		"values":   values,
 		"defaults": s.settings.Defaults(),
 		"locales":  models.Locales,
 		"themes":   models.Themes,
-	})
+	}
+}
+
+// getSettings returns the effective values, the environment defaults and the
+// options the form needs.
+func (s *Server) getSettings(c *gin.Context) {
+	s.ok(c, s.settingsPayload(s.settings.Values()))
 }
 
 // putSettings validates and applies new values.
@@ -62,7 +70,7 @@ func (s *Server) putSettings(c *gin.Context) {
 		Operator: actor.operator, ClientIP: actor.clientIP,
 		Action: services.ActionSettingsSet, Target: "settings", Detail: "updated",
 	})
-	s.ok(c, gin.H{"values": values, "defaults": s.settings.Defaults()})
+	s.ok(c, s.settingsPayload(values))
 }
 
 // listTokens returns every token, never its secret. Revoked rows are included
