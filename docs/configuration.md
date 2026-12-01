@@ -52,9 +52,13 @@ the browser and win over the defaults.
 | `ACCOUNT_LOGIN` | empty | Operator login; required for `account`. |
 | `ACCOUNT_PASSWORD` | empty | At least 12 characters, no placeholder; required for `account`. |
 | `RECAPTCHA_SITE_KEY` / `RECAPTCHA_SECRET_KEY` | empty | Optional reCAPTCHA v2/v3 on the login form; set both or neither. |
-| `KEYCLOAK_ISSUER` | empty | Realm issuer URL. |
-| `KEYCLOAK_CLIENT_ID` / `KEYCLOAK_CLIENT_SECRET` | empty | OIDC client. |
+| `KEYCLOAK_ISSUER` | empty | Issuer **URL**, not a realm name: `https://<host>/realms/<realm>` (Keycloak ≥17) or `https://<host>/auth/realms/<realm>` (≤16). Must start with `http://`/`https://` and be reachable from the container. |
+| `KEYCLOAK_CLIENT_ID` / `KEYCLOAK_CLIENT_SECRET` | empty | Confidential OIDC client; the secret is used server-side only. |
 | `KEYCLOAK_ACCOUNTS` | empty | Comma separated subjects/emails/usernames allowed in; empty allows everyone the provider authenticates. |
+
+Keycloak has no counterpart in the console UI: the realm is part of
+`KEYCLOAK_ISSUER`. The step-by-step client setup is in
+[authentication.md](authentication.md#configuring-keycloak).
 
 ## GAM
 

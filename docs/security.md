@@ -41,8 +41,13 @@ Every failure is audited (`login_failed`), and so is every success (`login`).
 
 Keycloak runs the full authorization-code + PKCE flow: the `state` and the
 `code_verifier` live in a signed, HttpOnly `webgam_oidc` cookie that is cleared
-on the callback, and the ID token's `iss` must equal `KEYCLOAK_ISSUER`. A login
-outside `KEYCLOAK_ACCOUNTS` is refused after the token was validated.
+on the callback, the state is compared in constant time, and the code is
+redeemed server-side against the token endpoint discovered from
+`KEYCLOAK_ISSUER` — the client secret never reaches the browser. Claims come
+from the userinfo endpoint, falling back to the `id_token` payload; that payload
+is not re-verified, because it was just received from the issuer's token
+endpoint over TLS. A login outside `KEYCLOAK_ACCOUNTS` is refused once the
+identity is established.
 
 ## Sessions and CSRF
 

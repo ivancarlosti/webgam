@@ -30,21 +30,99 @@ Details worth knowing:
 
 ## AUTH_METHOD=keycloak
 
-OIDC authorisation-code flow with PKCE (`internal/services/auth_keycloak.go`):
+OIDC authorisation-code flow with PKCE (`internal/services/auth_keycloak.go`).
+
+There is **no realm, client or provider field in the console** — Keycloak is
+configured entirely through the environment, and the realm is part of
+`KEYCLOAK_ISSUER`. In this mode the login page shows one button
+("Sign in with Keycloak") that calls `GET /api/auth/keycloak/start`.
 
 1. `GET /api/auth/keycloak/start` builds the redirect — a random `state` plus a
    PKCE verifier, kept in a signed `webgam_oidc` cookie (HttpOnly, ten minutes)
-   — and sends the browser to `KEYCLOAK_ISSUER/protocol/openid-connect/auth`.
+   — and sends the browser to the `authorization_endpoint` published in
+   `<KEYCLOAK_ISSUER>/.well-known/openid-configuration`.
 2. `GET /api/auth/keycloak/callback?code=...&state=...` compares the state in
    constant time, exchanges the code against the issuer's token endpoint
-   server-side (no client secret in the browser) and turns the verified identity
-   into the session cookie.
+   server-side (the client secret never reaches the browser) and turns the
+   identity into the session cookie.
 3. `KEYCLOAK_ACCOUNTS` allow-lists subjects, emails or usernames; empty lets in
    everyone the provider authenticates.
 
-The redirect URI to register in the Keycloak client is
-`${APP_URL}/api/auth/keycloak/callback`. `APP_URL` must match the public URL
-exactly (scheme, host and port), or the callback is rejected.
+### Configuring Keycloak
+
+**1. Build the issuer URL.** `KEYCLOAK_ISSUER` is a URL, not a realm name:
+
+| Keycloak | Issuer |
+| --- | --- |
+| 17 and newer | `https://sso.example.com/realms/RestrictSSO` |
+| 16 and older | `https://sso.example.com/auth/realms/RestrictSSO` |
+
+The admin console shows it under Realm settings → General → *Endpoints* →
+**OpenID Endpoint Configuration** (the `issuer` field of that JSON). webgam
+fetches `<issuer>/.well-known/openid-configuration` with the container's CA
+store, so check it answers `200` there — the image has no `curl`/`wget`/`python3`,
+use `openssl` or the host:
+
+```bash
+curl -s https://sso.example.com/realms/RestrictSSO/.well-known/openid-configuration | head -c 200
+docker run --rm --entrypoint /usr/bin/openssl webgam:dev \
+  s_client -connect sso.example.com:443 -servername sso.example.com </dev/null | head -5
+```
+
+A certificate the container does not trust (internal CA, self-signed) makes the
+login fail with `x509: certificate signed by unknown authority`. Add the CA
+before starting, and repeat after every recreation because `/etc/ssl` is not
+persisted:
+
+```bash
+docker cp internal-ca.crt webgam:/usr/local/share/ca-certificates/internal-ca.crt
+docker exec -u 0 webgam update-ca-certificates
+docker restart webgam
+```
+
+**2. Create the client** (Clients → Create client):
+
+| Field | Value |
+| --- | --- |
+| Client type | OpenID Connect |
+| Client ID | `webgam` — whatever you set as `KEYCLOAK_CLIENT_ID` |
+| Client authentication | **On**: webgam needs a client secret |
+| Standard flow | **On** (authorization code) |
+| Direct access grants | Off |
+| Valid redirect URIs | `${APP_URL}/api/auth/keycloak/callback` |
+| PKCE Code Challenge Method | `S256` (Advanced tab; webgam always sends S256) |
+
+**3. Copy the secret** from the client's Credentials tab into
+`KEYCLOAK_CLIENT_SECRET`.
+
+**4. Restrict who gets in** (optional, recommended) with `KEYCLOAK_ACCOUNTS`, a
+comma separated list of usernames, emails or subject ids.
+
+`APP_URL` must be the public URL of webgam, byte for byte — scheme, host and
+port — because the callback is registered as
+`${APP_URL}/api/auth/keycloak/callback`.
+
+```ini
+AUTH_METHOD=keycloak
+APP_URL=https://gam.example.com
+KEYCLOAK_ISSUER=https://sso.example.com/realms/RestrictSSO
+KEYCLOAK_CLIENT_ID=webgam
+KEYCLOAK_CLIENT_SECRET=the-secret-from-the-credentials-tab
+KEYCLOAK_ACCOUNTS=admin@example.com,ops@example.com
+```
+
+The issuer must be reachable from **both** sides: the browser is redirected to
+it, and the container fetches the discovery document and the token endpoint.
+
+| Symptom | Cause |
+| --- | --- |
+| `invalid configuration: KEYCLOAK_ISSUER: must start with http:// or https://` | a bare realm name was set; use the full issuer URL from step 1 |
+| Keycloak answers "Invalid parameter: redirect_uri" | the registered URI differs from `${APP_URL}/api/auth/keycloak/callback` |
+| Log says `keycloak exchange failed` with `invalid_client` | wrong secret, or "Client authentication" is off |
+| The browser lands on `/?auth_error=not_allowed` | the account is outside `KEYCLOAK_ACCOUNTS` |
+| `unavailable: cannot reach the OIDC provider` | DNS/TLS from the container to the issuer — see the checks in step 1 |
+| `x509: certificate signed by unknown authority` | the issuer's CA is not in the container store — see the `update-ca-certificates` recipe |
+| `AUTH_METHOD=keycloak` but the button is missing | the server never started: check `docker compose logs webgam` |
 
 ## Sessions and CSRF
 
