@@ -1,3 +1,10 @@
+## [2.2.1](https://github.com/ivancarlosti/webgam/compare/v2.2.0...v2.2.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **auth:** end the Keycloak session on sign out ([b0ef9f9](https://github.com/ivancarlosti/webgam/commit/b0ef9f94f1551be4043d5ecc962dd5d968281a7d))
+
 # [2.2.0](https://github.com/ivancarlosti/webgam/compare/v2.1.0...v2.2.0) (2026-12-01)
 
 
