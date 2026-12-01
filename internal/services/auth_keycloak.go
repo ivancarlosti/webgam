@@ -116,6 +116,42 @@ func (k *KeycloakClient) AuthCodeURL(ctx context.Context, redirectURI, state, ve
 	return document.AuthorizationEndpoint + separator + query.Encode(), nil
 }
 
+// EndSessionURL builds the RP-initiated logout redirect. The id_token_hint is
+// what makes Keycloak end the session without asking for a confirmation, while
+// the post-logout redirect is only sent when the operator configured it: an
+// unknown URI makes Keycloak answer 400 instead of logging out.
+func (k *KeycloakClient) EndSessionURL(ctx context.Context, idTokenHint, postLogoutRedirect string) (string, error) {
+	document, err := k.Discover(ctx)
+	if err != nil {
+		return "", err
+	}
+	if document.EndSessionEndpoint == "" {
+		return "", Unavailable(CodeUnavailable, "the OIDC provider publishes no end_session_endpoint")
+	}
+	separator := "?"
+	if strings.Contains(document.EndSessionEndpoint, "?") {
+		separator = "&"
+	}
+	return document.EndSessionEndpoint + separator + endSessionQuery(k.cfg.ClientID, idTokenHint, postLogoutRedirect).Encode(), nil
+}
+
+// endSessionQuery is the parameter set of the logout request. client_id alone
+// lets the provider find the browser session; the id_token_hint is what
+// suppresses its confirmation screen.
+func endSessionQuery(clientID, idTokenHint, postLogoutRedirect string) url.Values {
+	query := url.Values{}
+	if clientID != "" {
+		query.Set("client_id", clientID)
+	}
+	if idTokenHint != "" {
+		query.Set("id_token_hint", idTokenHint)
+	}
+	if postLogoutRedirect != "" {
+		query.Set("post_logout_redirect_uri", postLogoutRedirect)
+	}
+	return query
+}
+
 // oidcClaims are the claims read from the userinfo endpoint or the id_token.
 type oidcClaims struct {
 	Sub               string `json:"sub"`
@@ -133,11 +169,12 @@ type tokenResponse struct {
 }
 
 // Exchange redeems the authorisation code with the PKCE verifier and returns
-// the identity of the user.
-func (k *KeycloakClient) Exchange(ctx context.Context, code, verifier, redirectURI string) (Identity, error) {
+// the identity of the user together with the raw id_token, which the handler
+// keeps for the RP-initiated logout.
+func (k *KeycloakClient) Exchange(ctx context.Context, code, verifier, redirectURI string) (Identity, string, error) {
 	document, err := k.Discover(ctx)
 	if err != nil {
-		return Identity{}, err
+		return Identity{}, "", err
 	}
 	form := url.Values{}
 	form.Set("grant_type", "authorization_code")
@@ -149,29 +186,29 @@ func (k *KeycloakClient) Exchange(ctx context.Context, code, verifier, redirectU
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, document.TokenEndpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return Identity{}, Internal("cannot build the token request: %v", err)
+		return Identity{}, "", Internal("cannot build the token request: %v", err)
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Accept", "application/json")
 
 	response, err := k.http.Do(request)
 	if err != nil {
-		return Identity{}, Unavailable(CodeUnavailable, "cannot reach the OIDC provider: %v", err)
+		return Identity{}, "", Unavailable(CodeUnavailable, "cannot reach the OIDC provider: %v", err)
 	}
 	defer response.Body.Close()
 
 	var tokens tokenResponse
 	if err := json.NewDecoder(io.LimitReader(response.Body, 1024*1024)).Decode(&tokens); err != nil {
-		return Identity{}, Unavailable(CodeUnavailable, "cannot read the token answer: %v", err)
+		return Identity{}, "", Unavailable(CodeUnavailable, "cannot read the token answer: %v", err)
 	}
 	if response.StatusCode != http.StatusOK || tokens.Error != "" {
-		return Identity{}, Forbidden(CodeInvalidCredentials, "the OIDC code exchange failed: %s",
+		return Identity{}, "", Forbidden(CodeInvalidCredentials, "the OIDC code exchange failed: %s",
 			firstNonEmpty(tokens.ErrorDescription, tokens.Error, response.Status))
 	}
 
 	claims, err := k.claims(ctx, document, tokens)
 	if err != nil {
-		return Identity{}, err
+		return Identity{}, "", err
 	}
 	identity := Identity{
 		Subject:  claims.Sub,
@@ -181,12 +218,12 @@ func (k *KeycloakClient) Exchange(ctx context.Context, code, verifier, redirectU
 		Method:   "keycloak",
 	}
 	if identity.Subject == "" && identity.Email == "" {
-		return Identity{}, Unavailable(CodeUnavailable, "the OIDC provider returned no subject")
+		return Identity{}, "", Unavailable(CodeUnavailable, "the OIDC provider returned no subject")
 	}
 	if !k.Allowed(identity) {
-		return Identity{}, Forbidden(CodeForbidden, "this account is not allowed to sign in")
+		return Identity{}, "", Forbidden(CodeForbidden, "this account is not allowed to sign in")
 	}
-	return identity, nil
+	return identity, tokens.IDToken, nil
 }
 
 // claims prefers the userinfo endpoint, fetched with the access token over TLS,

@@ -9,11 +9,13 @@ import (
 	"github.com/ivancarlosti/webgam/internal/models"
 )
 
-// Cookie names. Both are HttpOnly, SameSite=Lax and signed with the
-// encryption key.
+// Cookie names. All three are HttpOnly and SameSite=Lax; the session and the
+// OIDC state are signed with the encryption key, while the id_token is kept
+// verbatim for the RP-initiated logout and scoped to the Keycloak routes.
 const (
 	SessionCookie = "webgam_session"
 	OIDCCookie    = "webgam_oidc"
+	IDTokenCookie = "webgam_idt"
 )
 
 // Identity is the signed-in operator carried by the session cookie.

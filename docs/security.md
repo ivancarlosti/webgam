@@ -47,7 +47,10 @@ redeemed server-side against the token endpoint discovered from
 from the userinfo endpoint, falling back to the `id_token` payload; that payload
 is not re-verified, because it was just received from the issuer's token
 endpoint over TLS. A login outside `KEYCLOAK_ACCOUNTS` is refused once the
-identity is established.
+identity is established. Signing out is an RP-initiated logout:
+`/api/auth/keycloak/logout` clears the cookies and redirects to the discovered
+`end_session_endpoint` with the login's `id_token` as `id_token_hint`, so the
+provider session ends with the console one.
 
 ## Sessions and CSRF
 
@@ -56,6 +59,11 @@ identity is established.
   `Max-Age` = `SESSION_TTL_HOURS` (12 by default, max 30 days). The identity and
   its expiry live inside the payload, so there is no server-side session store
   and a restart keeps logins intact.
+- `webgam_idt` — the raw `id_token` of a Keycloak login, HttpOnly,
+  `SameSite=Lax`, `Path=/api/auth/keycloak`, so only the OIDC routes receive it.
+  It is sent back as `id_token_hint` at logout and cleared with the session. It
+  is not signed by webgam (it is the provider's JWT) and never grants anything:
+  authorisation reads the session cookie.
 - `webgam_csrf` — readable by the SPA on purpose. Every mutating `/api/...`
   request must echo it in `X-CSRF-Token`; the comparison is constant-time.
   `SameSite=Lax` already blocks cross-site POSTs from other origins, so this is

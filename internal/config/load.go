@@ -53,10 +53,11 @@ func fromEnv() (*Config, []string) {
 			SecretKey: r.raw("RECAPTCHA_SECRET_KEY"),
 		},
 		Keycloak: Keycloak{
-			Issuer:       strings.TrimRight(r.str("KEYCLOAK_ISSUER", ""), "/"),
-			ClientID:     r.str("KEYCLOAK_CLIENT_ID", ""),
-			ClientSecret: r.raw("KEYCLOAK_CLIENT_SECRET"),
-			Accounts:     r.csv("KEYCLOAK_ACCOUNTS"),
+			Issuer:             strings.TrimRight(r.str("KEYCLOAK_ISSUER", ""), "/"),
+			ClientID:           r.str("KEYCLOAK_CLIENT_ID", ""),
+			ClientSecret:       r.raw("KEYCLOAK_CLIENT_SECRET"),
+			Accounts:           r.csv("KEYCLOAK_ACCOUNTS"),
+			PostLogoutRedirect: strings.TrimSpace(r.str("KEYCLOAK_POST_LOGOUT_REDIRECT_URI", "")),
 		},
 		Database: Database{
 			Host:     r.str("DB_HOST", ""),

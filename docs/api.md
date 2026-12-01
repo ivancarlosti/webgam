@@ -32,9 +32,10 @@ human-readable English string the SPA replaces with its own translation.
 | `GET` | `/healthz` | — | `200 {"status":"ok","database":true,"version":"..."}`, `503` when the database is unreachable. No auth; used by the healthcheck. |
 | `GET` | `/api/session` | — | Mode, `authenticated`, `user` (or `null`), `keycloak` flag, `defaults` (`theme`, `locale`, `locales`, `themes`), `app` (`version`, `commit`) and — only when reCAPTCHA is configured — `recaptcha.site_key`. Also seeds `webgam_csrf`. |
 | `POST` | `/api/session` | `{"login":"...","password":"...","captcha":"..."}` | Local login (`AUTH_METHOD=account`). Needs the `webgam_csrf` cookie seeded by the `GET` above, echoed in `X-CSRF-Token`. Sets `webgam_session`. |
-| `DELETE` | `/api/session` | — | Logout. |
+| `DELETE` | `/api/session` | — | Logout (`AUTH_METHOD=account`). |
 | `GET` | `/api/auth/keycloak/start` | — | Redirects to the identity provider. |
 | `GET` | `/api/auth/keycloak/callback` | `?code=&state=` | Finishes the OIDC flow and redirects back into the SPA. |
+| `GET` | `/api/auth/keycloak/logout` | — | Keycloak logout: clears the session and redirects (`302`) to the provider's `end_session_endpoint`. The local cookies are cleared even when the provider is unreachable. |
 | `GET` | `/api/meta` | — | Name, version, commit, locales, themes, database name. |
 
 ## Console API

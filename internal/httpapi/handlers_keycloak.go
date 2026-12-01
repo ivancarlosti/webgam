@@ -17,6 +17,11 @@ import (
 // oidcCookieTTL bounds the time spent at the identity provider.
 const oidcCookieTTL = 10 * time.Minute
 
+// maxIDTokenCookie keeps the logout token under the 4 KiB cookie limit, with
+// room for the attribute overhead. A bigger one is dropped and the logout
+// falls back to client_id.
+const maxIDTokenCookie = 3800
+
 // callbackPath is where the provider sends the browser back.
 const callbackPath = "/api/auth/keycloak/callback"
 
@@ -102,7 +107,7 @@ func (s *Server) keycloakCallback(c *gin.Context) {
 		s.authFailure(c, "missing_code")
 		return
 	}
-	identity, err := s.auth.Keycloak().Exchange(c.Request.Context(), code, state.Verifier, s.redirectURI())
+	identity, idToken, err := s.auth.Keycloak().Exchange(c.Request.Context(), code, state.Verifier, s.redirectURI())
 	if err != nil {
 		s.log.Warn("keycloak exchange failed", "error", err)
 		s.authFailure(c, "exchange_failed")
@@ -122,12 +127,56 @@ func (s *Server) keycloakCallback(c *gin.Context) {
 		s.authFailure(c, "session_failed")
 		return
 	}
-	s.setSessionCookie(c, services.SessionCookie, value, int(s.auth.SessionTTL().Seconds()))
+	ttl := int(s.auth.SessionTTL().Seconds())
+	s.setSessionCookie(c, services.SessionCookie, value, ttl)
+	// The hint is only read at logout; a token that cannot fit a cookie is
+	// dropped so the login itself keeps working.
+	if idToken != "" {
+		if len(idToken) > maxIDTokenCookie {
+			s.log.Warn("the id_token does not fit the logout cookie; Keycloak may ask for a confirmation", "bytes", len(idToken))
+		} else {
+			s.setIDTokenCookie(c, idToken, ttl)
+		}
+	}
 	s.audit.Record(c.Request.Context(), services.AuditEntry{
 		Operator: signed.DisplayName(), ClientIP: c.ClientIP(),
 		Action: services.ActionLogin, Detail: "keycloak",
 	})
 	c.Redirect(http.StatusFound, safeRedirect(state.Redirect))
+}
+
+// keycloakLogout ends the provider session, not only the webgam one. It clears
+// the local cookies and sends the browser to the discovery document's
+// end_session_endpoint with the id_token of the login, so Keycloak does not ask
+// for a confirmation and the next login prompts for credentials again. Without
+// a reachable provider the local session is still cleared.
+func (s *Server) keycloakLogout(c *gin.Context) {
+	if s.auth.Mode() != models.AuthKeycloak {
+		s.fail(c, services.NotFound("not_found", "the Keycloak login is not enabled"))
+		return
+	}
+	// Audit before the cookies are gone, exactly like DELETE /api/session.
+	if value, err := c.Cookie(services.SessionCookie); err == nil {
+		if identity, ok := s.auth.ParseSession(value); ok {
+			s.audit.Record(c.Request.Context(), services.AuditEntry{
+				Operator: identity.DisplayName(), ClientIP: c.ClientIP(),
+				Action: services.ActionLogout, Detail: identity.Method,
+			})
+		}
+	}
+	idToken, _ := c.Cookie(services.IDTokenCookie)
+	s.clearCookie(c, services.SessionCookie)
+	s.clearCookie(c, services.OIDCCookie)
+	s.clearIDTokenCookie(c)
+
+	target := "/"
+	endSession, err := s.auth.Keycloak().EndSessionURL(c.Request.Context(), idToken, s.cfg.Keycloak.PostLogoutRedirect)
+	if err != nil {
+		s.log.Warn("the Keycloak session was not ended; only the webgam cookies were cleared", "error", err)
+	} else {
+		target = endSession
+	}
+	c.Redirect(http.StatusFound, target)
 }
 
 // authFailure sends the browser back to the SPA with a machine-readable code.

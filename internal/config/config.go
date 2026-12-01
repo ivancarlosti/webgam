@@ -74,6 +74,10 @@ type Keycloak struct {
 	// Accounts allow-lists subjects, emails or usernames. Empty means everyone
 	// the provider authenticates may sign in.
 	Accounts []string
+	// PostLogoutRedirect is where the provider sends the browser back after the
+	// logout. Empty omits post_logout_redirect_uri: the user then stays on the
+	// provider's logged-out page, and an unregistered URI cannot cause a 400.
+	PostLogoutRedirect string
 }
 
 // Enabled reports whether Keycloak is configured.

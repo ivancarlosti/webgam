@@ -90,6 +90,7 @@ docker restart webgam
 | Standard flow | **On** (authorization code) |
 | Direct access grants | Off |
 | Valid redirect URIs | `${APP_URL}/api/auth/keycloak/callback` |
+| Valid post logout redirect URIs | `${APP_URL}/` — only when `KEYCLOAK_POST_LOGOUT_REDIRECT_URI` is set |
 | PKCE Code Challenge Method | `S256` (Advanced tab; webgam always sends S256) |
 
 **3. Copy the secret** from the client's Credentials tab into
@@ -109,6 +110,8 @@ KEYCLOAK_ISSUER=https://sso.example.com/realms/RestrictSSO
 KEYCLOAK_CLIENT_ID=webgam
 KEYCLOAK_CLIENT_SECRET=the-secret-from-the-credentials-tab
 KEYCLOAK_ACCOUNTS=admin@example.com,ops@example.com
+# optional: come back to webgam after the logout (register it in the client too)
+KEYCLOAK_POST_LOGOUT_REDIRECT_URI=https://gam.example.com/
 ```
 
 The issuer must be reachable from **both** sides: the browser is redirected to
@@ -123,15 +126,46 @@ it, and the container fetches the discovery document and the token endpoint.
 | `unavailable: cannot reach the OIDC provider` | DNS/TLS from the container to the issuer — see the checks in step 1 |
 | `x509: certificate signed by unknown authority` | the issuer's CA is not in the container store — see the `update-ca-certificates` recipe |
 | `AUTH_METHOD=keycloak` but the button is missing | the server never started: check `docker compose logs webgam` |
+| Sign out leaves the Keycloak session alive | the browser hit `DELETE /api/session` instead of `/api/auth/keycloak/logout`; check the SPA build, and the log for `the Keycloak session was not ended` |
+| Keycloak asks "Do you want to log out?" on Sign out | the `webgam_idt` cookie is missing: the session predates this version, or the id_token was too large |
+| Keycloak answers "Invalid redirect uri" on Sign out | `KEYCLOAK_POST_LOGOUT_REDIRECT_URI` is not in the client's Valid post logout redirect URIs |
+
+### Signing out
+
+The **Sign out** link does not stop at dropping the `webgam_session` cookie: a
+keycloak session that keeps living at the provider signs the user straight back
+in. The SPA therefore navigates to `GET /api/auth/keycloak/logout`, which
+
+1. writes the `logout` audit entry,
+2. clears `webgam_session`, `webgam_oidc` and `webgam_idt`,
+3. answers `302` to the `end_session_endpoint` of the discovery document, with
+   `client_id` and the `id_token_hint` of the login.
+
+The `id_token` is kept in the `webgam_idt` cookie (HttpOnly,
+`Path=/api/auth/keycloak`, same lifetime as the session). Keycloak needs it to
+skip its confirmation screen, and it accepts an expired hint, so the cookie can
+outlive the token. A token over 3800 bytes is not stored: the logout then falls
+back to `client_id` only — the SSO session still ends, after a confirmation
+screen.
+
+`KEYCLOAK_POST_LOGOUT_REDIRECT_URI` (optional) is where Keycloak sends the
+browser afterwards. Point it at `${APP_URL}/` to land on the login page, and add
+the same value to the client's **Valid post logout redirect URIs** — Keycloak
+answers `400` for an unregistered one. Left empty, the parameter is omitted and
+the user stays on Keycloak's "You are logged out" page.
+
+If the issuer cannot be reached the local cookies are cleared anyway; the
+provider session then survives, exactly like a login that cannot reach it.
 
 ## Sessions and CSRF
 
 | Item | Value |
 | --- | --- |
 | Cookie | `webgam_session`, `HttpOnly`, `SameSite=Lax`, `Secure` when `APP_URL` starts with `https://` |
+| Logout cookie | `webgam_idt` holds the `id_token`, `HttpOnly`, `Path=/api/auth/keycloak`, so it is only sent to the Keycloak routes |
 | Lifetime | `SESSION_TTL_HOURS` (default 12), signed with `ENCRYPTION_KEY` |
 | CSRF | double submit: the SPA reads the `webgam_csrf` cookie (seeded by `GET /api/session`) and echoes it in `X-CSRF-Token` on every non-GET request — including the login `POST` |
-| Logout | `DELETE /api/session` clears both cookies and writes an audit entry |
+| Logout | `DELETE /api/session` clears both cookies and writes an audit entry. With `AUTH_METHOD=keycloak`, `GET /api/auth/keycloak/logout` does that and then redirects to the provider's end-session endpoint |
 
 `/api/v1` is exempt from CSRF on purpose: it never reads cookies, so a
 cross-site request cannot borrow a browser session.

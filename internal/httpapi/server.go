@@ -107,6 +107,7 @@ func (s *Server) Handler() http.Handler {
 	api.DELETE("/session", s.logout)
 	api.GET("/auth/keycloak/start", s.keycloakStart)
 	api.GET("/auth/keycloak/callback", s.keycloakCallback)
+	api.GET("/auth/keycloak/logout", s.keycloakLogout)
 	api.GET("/meta", s.meta)
 
 	console := api.Group("")
@@ -206,15 +207,34 @@ func (s *Server) secureCookies() bool {
 // setSessionCookie stores a credential cookie. HttpOnly is a literal here so the
 // value is never reachable from JavaScript, whatever the caller passes in.
 func (s *Server) setSessionCookie(c *gin.Context, name, value string, maxAge int) {
+	s.writeCookie(c, name, value, "/", maxAge)
+}
+
+// idTokenPath scopes the logout token to the OIDC routes. It is only read by
+// /start, /callback and /logout, so the console calls stay smaller.
+const idTokenPath = "/api/auth/keycloak"
+
+// writeCookie is setSessionCookie with an explicit Path.
+func (s *Server) writeCookie(c *gin.Context, name, value, path string, maxAge int) {
 	http.SetCookie(c.Writer, &http.Cookie{
 		Name:     name,
 		Value:    value,
-		Path:     "/",
+		Path:     path,
 		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   s.secureCookies(),
 		SameSite: http.SameSiteLaxMode,
 	})
+}
+
+// setIDTokenCookie keeps the id_token of the login so the Logout link can send
+// it back to the provider as id_token_hint.
+func (s *Server) setIDTokenCookie(c *gin.Context, value string, maxAge int) {
+	s.writeCookie(c, services.IDTokenCookie, value, idTokenPath, maxAge)
+}
+
+func (s *Server) clearIDTokenCookie(c *gin.Context) {
+	s.writeCookie(c, services.IDTokenCookie, "", idTokenPath, -1)
 }
 
 // setCSRFCookie stores the double-submit token. Unlike the session cookie it is

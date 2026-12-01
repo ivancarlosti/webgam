@@ -55,6 +55,7 @@ the browser and win over the defaults.
 | `KEYCLOAK_ISSUER` | empty | Issuer **URL**, not a realm name: `https://<host>/realms/<realm>` (Keycloak ≥17) or `https://<host>/auth/realms/<realm>` (≤16). Must start with `http://`/`https://` and be reachable from the container. |
 | `KEYCLOAK_CLIENT_ID` / `KEYCLOAK_CLIENT_SECRET` | empty | Confidential OIDC client; the secret is used server-side only. |
 | `KEYCLOAK_ACCOUNTS` | empty | Comma separated subjects/emails/usernames allowed in; empty allows everyone the provider authenticates. |
+| `KEYCLOAK_POST_LOGOUT_REDIRECT_URI` | empty | Where the provider sends the browser after the logout; it must also be registered in the client's *Valid post logout redirect URIs*. Empty omits the parameter, so the user stays on the provider's logged-out page. |
 
 Keycloak has no counterpart in the console UI: the realm is part of
 `KEYCLOAK_ISSUER`. The step-by-step client setup is in

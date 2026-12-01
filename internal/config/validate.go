@@ -76,6 +76,11 @@ func (c *Config) validate(inherited []string) error {
 		if c.Keycloak.ClientSecret == "" {
 			add("KEYCLOAK_CLIENT_SECRET: required when AUTH_METHOD=keycloak")
 		}
+		if c.Keycloak.PostLogoutRedirect != "" {
+			if err := validateURL(c.Keycloak.PostLogoutRedirect); err != nil {
+				add("KEYCLOAK_POST_LOGOUT_REDIRECT_URI: %s", err)
+			}
+		}
 	}
 	if (c.Recaptcha.SiteKey == "") != (c.Recaptcha.SecretKey == "") {
 		add("RECAPTCHA_SITE_KEY and RECAPTCHA_SECRET_KEY: set both or neither")

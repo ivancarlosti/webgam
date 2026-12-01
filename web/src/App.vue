@@ -65,6 +65,12 @@ watch(
 )
 
 async function logout() {
+  if (session.mode === 'keycloak') {
+    // A full-page navigation is what lets the provider clear its own SSO
+    // cookies; the endpoint clears this session and redirects to it.
+    window.location.assign('/api/auth/keycloak/logout')
+    return
+  }
   await session.logout().catch(() => undefined)
   await router.push({ name: 'login' })
 }
