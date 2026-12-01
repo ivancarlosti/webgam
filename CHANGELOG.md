@@ -1,3 +1,10 @@
+# [2.2.0](https://github.com/ivancarlosti/webgam/compare/v2.1.0...v2.2.0) (2026-12-01)
+
+
+### Features
+
+* **actions:** add directory pickers for user and group parameters ([f90aacc](https://github.com/ivancarlosti/webgam/commit/f90aacc0147f260180dcabbced25f1d175d0862c))
+
 # [2.1.0](https://github.com/ivancarlosti/webgam/compare/v2.0.2...v2.1.0) (2026-12-01)
 
 
