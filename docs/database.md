@@ -42,7 +42,9 @@ audit_logs   append-only trail of every mutation
 | `last_seen_at`, `created_at`, `updated_at` | timestamps | |
 
 The table is a cache: deleting a row loses nothing but the `enabled` flag and
-the timestamps, and the next listing rebuilds it from disk.
+the timestamps, and the next listing rebuilds it from disk. Deleting a project
+removes its row after the `gam.cfg` section is gone; run history and audit rows
+are never cascaded.
 
 ### `runs`
 
@@ -50,7 +52,16 @@ the timestamps, and the next listing rebuilds it from disk.
 (`queued`, `running`, `succeeded`, `failed`, `canceled`), `exit_code`, `stdout`,
 `stderr` (`mediumtext`), `truncated`, `interactive`, `error`, `operator`,
 `client_ip`, `source` (`ui`/`api`), `started_at`, `finished_at`, `duration_ms`,
-`created_at`.
+`created_at`, plus `action` and `steps_json` for a preprogrammed action:
+
+- `action` is the recipe id (`inspect-user`), empty for a typed command;
+- `steps_json` is the rendered plan — `[{"title","argv","command"}]` — so the run
+  page can show exactly which invocations were executed. `argv_json` keeps the
+  first step, `command` becomes `"<action> (N steps)"`.
+
+The `stdout` column is the whole transcript: the `$ gam ...` header of each step,
+the waits and the captured values are appended to it by the server, so the
+stored run reads like the console did.
 
 ### `api_tokens`
 

@@ -91,6 +91,52 @@ export interface UpdateProjectInput {
   enabled?: boolean
 }
 
+export interface DeleteProjectInput {
+  delete_files?: boolean
+}
+
+export type ActionParamKind = 'email' | 'drive' | 'calendar' | 'text'
+
+// ActionParam is one input of a preprogrammed action. The labels come from the
+// server in English: they name GAM concepts, not console chrome.
+export interface ActionParam {
+  name: string
+  label: string
+  kind: ActionParamKind
+  required: boolean
+  default?: string
+  placeholder?: string
+  help?: string
+}
+
+export interface ActionStepView {
+  title: string
+  delay_seconds?: number
+}
+
+// ActionView is one recipe as the server renders it for one project, with the
+// reason it cannot run here when available is false.
+export interface ActionView {
+  id: string
+  category: string
+  title: string
+  summary: string
+  destructive: boolean
+  params: ActionParam[] | null
+  steps: ActionStepView[] | null
+  requires_raw: boolean
+  min_timeout_seconds: number
+  timeout_ok: boolean
+  available: boolean
+  blocked_code?: string
+  blocked_reason?: string
+}
+
+export interface StartActionInput {
+  params?: Record<string, string>
+  confirmed?: boolean
+}
+
 export interface VerifyResult {
   ok: boolean
   exit_code: number
@@ -101,11 +147,19 @@ export interface VerifyResult {
 
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled'
 
+export interface RunStep {
+  title?: string
+  argv: string[]
+  command: string
+}
+
 export interface Run {
   id: number
   project_slug: string
   command: string
   argv: string[]
+  action: string
+  steps: RunStep[] | null
   status: RunStatus
   exit_code: number | null
   stdout: string
@@ -263,6 +317,16 @@ export const api = {
   createProject: (input: CreateProjectInput) => request<Project>('POST', '/api/projects', input),
   updateProject: (slug: string, input: UpdateProjectInput) =>
     request<Project>('PATCH', `/api/projects/${encodeURIComponent(slug)}`, input),
+  deleteProject: (slug: string, input: DeleteProjectInput = {}) =>
+    request<void>('DELETE', `/api/projects/${encodeURIComponent(slug)}`, input),
+  actions: (slug: string) =>
+    request<Paged<ActionView>>('GET', `/api/projects/${encodeURIComponent(slug)}/actions`),
+  runAction: (slug: string, action: string, input: StartActionInput = {}) =>
+    request<Run>(
+      'POST',
+      `/api/projects/${encodeURIComponent(slug)}/actions/${encodeURIComponent(action)}`,
+      input,
+    ),
   verifyProject: (slug: string) =>
     request<VerifyResult>('POST', `/api/projects/${encodeURIComponent(slug)}/verify`),
   uploadCredential: (slug: string, kind: CredentialKind, content: string) =>
@@ -294,10 +358,12 @@ export const api = {
 }
 
 // RunEvent mirrors services.RunEvent. The stream emits snapshot/stdout/stderr/
-// status/end frames, each named after its type, and stops after `end`.
+// meta/status/end frames, each named after its type, and stops after `end`.
+// `meta` carries the transcript lines the server writes itself: the command of
+// each step and the values it captured.
 export interface RunEvent {
   sequence: number
-  type: 'snapshot' | 'stdout' | 'stderr' | 'status' | 'end'
+  type: 'snapshot' | 'stdout' | 'stderr' | 'meta' | 'status' | 'end'
   stream?: string
   data?: string
   status?: RunStatus
@@ -312,7 +378,7 @@ export interface StreamHandlers {
   onError?: () => void
 }
 
-const streamEvents: RunEvent['type'][] = ['snapshot', 'stdout', 'stderr', 'status', 'end']
+const streamEvents: RunEvent['type'][] = ['snapshot', 'stdout', 'stderr', 'meta', 'status', 'end']
 
 // streamRun subscribes to the server-sent events of one run and returns the
 // function that closes the connection. Frames older than `since` are dropped so

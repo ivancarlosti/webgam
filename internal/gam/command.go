@@ -37,6 +37,9 @@ var destructiveVerbs = map[string]bool{
 	"unsuspend": true, "archive": true, "transfer": true, "move": true,
 	"update": true, "create": true, "add": true, "change": true, "modify": true,
 	"set": true, "unset": true, "disable": true, "enable": true,
+	// Granting delegation hands over mailbox access; `show delegates` is a
+	// different token and stays allowed.
+	"delegate": true,
 }
 
 // Split tokenises a command line the way a shell would for quoting, without
@@ -95,6 +98,12 @@ func Join(argv []string) string {
 		parts = append(parts, token)
 	}
 	return strings.Join(parts, " ")
+}
+
+// RequiresRaw reports whether argv is refused while GAM_ALLOW_RAW_COMMANDS is
+// false. It runs the real guard, so the answer cannot drift from it.
+func RequiresRaw(argv []string) bool {
+	return Validate(argv, false) != nil && Validate(argv, true) == nil
 }
 
 // Validate is the guard in front of every execution.

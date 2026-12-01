@@ -54,6 +54,10 @@ type Projects struct {
 
 	mu       sync.RWMutex
 	sections map[string]string // slug -> gam.cfg section
+	// busy reports whether a run is in flight for a slug. It is injected after
+	// construction because Runs already depends on Projects; a direct
+	// dependency the other way would be an import cycle.
+	busy func(string) bool
 }
 
 // NewProjects returns the project service.
@@ -66,6 +70,14 @@ func NewProjects(db *database.DB, paths *gam.Paths, settings *Settings, audit *A
 		log:      log,
 		sections: map[string]string{},
 	}
+}
+
+// SetBusyChecker wires the run service into the delete guard. Without it Delete
+// assumes the project is idle, which is only true in tests.
+func (p *Projects) SetBusyChecker(busy func(string) bool) {
+	p.mu.Lock()
+	p.busy = busy
+	p.mu.Unlock()
 }
 
 // Paths exposes the mounted folder layout.

@@ -66,6 +66,24 @@ func (s *Server) updateProject(c *gin.Context) {
 	s.ok(c, view)
 }
 
+// deleteProject removes a disabled project: its gam.cfg section, its cached row
+// and, only when asked, its folder. The run history and the audit trail stay.
+func (s *Server) deleteProject(c *gin.Context) {
+	var body services.DeleteInput
+	if c.Request.ContentLength != 0 {
+		if err := c.ShouldBindJSON(&body); err != nil {
+			s.fail(c, services.BadRequest(services.CodeInvalidRequest, "cannot read the request body"))
+			return
+		}
+	}
+	actor := currentActor(c)
+	if err := s.projects.Delete(c.Request.Context(), actor.operator, actor.clientIP, c.Param("slug"), body); err != nil {
+		s.fail(c, err)
+		return
+	}
+	s.noContent(c)
+}
+
 // verifyProject runs `gam info domain`, the only honest connectivity check.
 func (s *Server) verifyProject(c *gin.Context) {
 	actor := currentActor(c)

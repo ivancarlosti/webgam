@@ -1,0 +1,112 @@
+package services
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/ivancarlosti/webgam/internal/gam"
+)
+
+// placeholderNames returns the placeholders of one argv.
+func placeholderNames(argv []string) []string {
+	var found []string
+	for _, token := range argv {
+		for _, match := range placeholderPattern.FindAllStringSubmatch(token, -1) {
+			found = append(found, match[1])
+		}
+	}
+	return found
+}
+
+// guardCheck applies the structural half of the command guard to a template,
+// with every placeholder replaced by a harmless value. Strict-mode refusal is
+// covered separately by actionRequiresRaw.
+func guardCheck(argv []string) error {
+	substituted := make([]string, len(argv))
+	for index, token := range argv {
+		substituted[index] = placeholderPattern.ReplaceAllString(token, "sample")
+	}
+	return gam.Validate(substituted, true)
+}
+
+func TestCatalogIsConsistent(t *testing.T) {
+	seen := map[string]bool{}
+	for _, action := range actionsCatalog {
+		if action.ID == "" || seen[action.ID] {
+			t.Errorf("action %q: the id is empty or duplicated", action.ID)
+		}
+		seen[action.ID] = true
+		if action.Title == "" || action.Summary == "" || action.Category == "" {
+			t.Errorf("action %q: title, summary and category are mandatory", action.ID)
+		}
+		if action.MinTimeoutSeconds <= 0 {
+			t.Errorf("action %q: min_timeout_seconds must be positive", action.ID)
+		}
+		if len(action.Steps) == 0 || len(action.Steps) > maxSteps {
+			t.Errorf("action %q: %d steps", action.ID, len(action.Steps))
+		}
+
+		captures := map[string]bool{}
+		allowed := map[string]bool{"stamp": true, "user.local": true, "user.domain": true}
+		for _, param := range action.Params {
+			allowed[param.Name] = true
+			switch param.Kind {
+			case ParamEmail, ParamDrive, ParamCalendar, ParamText:
+			default:
+				t.Errorf("action %q: parameter %q has an unknown kind %q", action.ID, param.Name, param.Kind)
+			}
+		}
+
+		used := map[string]bool{}
+		for index, step := range action.Steps {
+			if len(step.Argv) == 0 {
+				t.Errorf("action %q: step %d has no argv", action.ID, index+1)
+			}
+			if step.Title == "" {
+				t.Errorf("action %q: step %d has no title", action.ID, index+1)
+			}
+			if step.DelaySeconds < 0 || step.DelaySeconds > maxStepDelay {
+				t.Errorf("action %q: step %d has a %ds delay", action.ID, index+1, step.DelaySeconds)
+			}
+			if (step.Capture == "") != (step.CapturePattern == "") {
+				t.Errorf("action %q: step %d needs both a capture name and a pattern", action.ID, index+1)
+			}
+			if err := guardCheck(step.Argv); err != nil {
+				t.Errorf("action %q: step %d is not a valid argv: %v", action.ID, index+1, err)
+			}
+			for _, name := range placeholderNames(step.Argv) {
+				if strings.HasPrefix(name, "captured.") {
+					if !captures[strings.TrimPrefix(name, "captured.")] {
+						t.Errorf("action %q: step %d uses %q before it is captured", action.ID, index+1, name)
+					}
+					continue
+				}
+				if !allowed[name] {
+					t.Errorf("action %q: step %d uses the unknown placeholder %q", action.ID, index+1, name)
+				}
+				used[name] = true
+			}
+			if step.Capture != "" {
+				captures[step.Capture] = true
+			}
+		}
+		for _, param := range action.Params {
+			if !used[param.Name] {
+				t.Errorf("action %q: parameter %q is never used", action.ID, param.Name)
+			}
+		}
+	}
+}
+
+func TestCatalogMatchesTheCommandGuard(t *testing.T) {
+	for _, action := range actionsCatalog {
+		requiresRaw := actionRequiresRaw(action)
+		readOnly := action.Category == CategoryInspect
+		if readOnly && requiresRaw {
+			t.Errorf("action %q is read-only but needs GAM_ALLOW_RAW_COMMANDS", action.ID)
+		}
+		if !readOnly && !requiresRaw {
+			t.Errorf("action %q changes data but the guard would allow it in strict mode", action.ID)
+		}
+	}
+}

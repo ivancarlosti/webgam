@@ -27,10 +27,16 @@ python3 -m py_compile scripts/gamfetch.py scripts/gamfetch_lib.py
 
 | Package | What is covered |
 | --- | --- |
-| `internal/gam` | `Split`/`Join` quoting round-trips, the command guard (token limits, `select`, `config save`, strict mode), `gam.cfg` read/patch/write preserving comments, slug rules. |
+| `internal/gam` | `Split`/`Join` quoting round-trips, the command guard (token limits, `select`, `config save`, strict mode), `RequiresRaw`, `gam.cfg` read/patch/remove/write preserving comments, slug rules. |
+| `internal/services` | The action catalogue (unique ids, known placeholders, a capture is read before it is used, every step passes the guard, read-only recipes work in strict mode), parameter validation and placeholder rendering, the captured-value substitution, the per-step transcript buffers, and the folder-purge guard that refuses the mount layout. |
 | `internal/config` | Validation of the whole environment: missing `ENCRYPTION_KEY`, placeholder passwords, bad locale/theme, bad CIDR lists, `AUTH_METHOD` requirements. |
 | `internal/httpapi` | `safeRedirect` (open-redirect attempts), `bearerSecret` (`Authorization` vs `X-API-Token`), query parsing. |
 | `internal/netutil` | The IP/CIDR set used by `API_IP_ALLOWLIST`, `TRUSTED_PROXIES` and the token's `allowed_cidrs`. |
+
+The database-backed paths (project delete, run persistence) are **not** unit
+tested: they need MySQL, and the suite deliberately runs without one. They are
+covered by the smoke script below and by the manual check in
+[gam.md](gam.md#deleting-a-project).
 
 The suites are table-driven (`cases := []struct{...}` with `t.Errorf`), use no
 testify and no fixtures on disk. Run a single case with:
@@ -113,10 +119,28 @@ curl -s -b jar -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
 curl -s -b jar -X POST -H "X-CSRF-Token: $CSRF" $BASE/api/token/rotate | jq
 curl -s -b jar -X DELETE -H "X-CSRF-Token: $CSRF" $BASE/api/token
 TOKEN=wg_…; curl -s -H "Authorization: Bearer $TOKEN" $BASE/api/v1/projects
+
+# preprogrammed actions: list, then run a read-only one and follow it
+curl -s -b jar $BASE/api/projects/demo/actions | jq '.items[] | {id, available}'
+ID=$(curl -s -b jar -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
+      -d '{"params":{"user":"jane@example.com"}}' \
+      $BASE/api/projects/demo/actions/inspect-user | jq -r .id)
+curl -sN -b jar "$BASE/api/runs/$ID/stream?since=0" | tail -20
+
+# the delete guards: enabled project, then a real delete
+curl -s -b jar -X DELETE -H "X-CSRF-Token: $CSRF" $BASE/api/projects/demo       # 409 project_enabled
+curl -s -b jar -X PATCH -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
+     -d '{"enabled":false}' $BASE/api/projects/demo >/dev/null
+curl -s -b jar -X DELETE -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
+     -d '{"delete_files":false}' $BASE/api/projects/demo                          # 204
+grep -c '^\[demo\]' /data/gam/gam.cfg                                             # 0
 ```
 
 Cancel, interactive input (`POST /api/runs/:id/input`), a disabled project and
-a revoked token are the four paths most likely to regress.
+a revoked token are the four paths most likely to regress. For the actions, check
+the two blocking reasons: a disabled project (`project_disabled`) and
+`GAM_ALLOW_RAW_COMMANDS=false` (`action_blocked` on everything but the two
+inspection recipes).
 
 ## CI
 

@@ -65,7 +65,7 @@ func (s *Server) keycloakStart(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	s.setCookie(c, services.OIDCCookie, cookie, int(oidcCookieTTL.Seconds()), true)
+	s.setSessionCookie(c, services.OIDCCookie, cookie, int(oidcCookieTTL.Seconds()))
 	c.Redirect(http.StatusFound, target)
 }
 
@@ -122,7 +122,7 @@ func (s *Server) keycloakCallback(c *gin.Context) {
 		s.authFailure(c, "session_failed")
 		return
 	}
-	s.setCookie(c, services.SessionCookie, value, int(s.auth.SessionTTL().Seconds()), true)
+	s.setSessionCookie(c, services.SessionCookie, value, int(s.auth.SessionTTL().Seconds()))
 	s.audit.Record(c.Request.Context(), services.AuditEntry{
 		Operator: signed.DisplayName(), ClientIP: c.ClientIP(),
 		Action: services.ActionLogin, Detail: "keycloak",

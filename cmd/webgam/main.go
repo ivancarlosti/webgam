@@ -113,8 +113,12 @@ func run() error {
 	auth := services.NewAuth(cfg)
 	projects := services.NewProjects(db, paths, settings, audit, log)
 	runs := services.NewRuns(ctx, db, paths, projects, settings, audit, log)
+	// Delete needs to know whether a run is in flight; the runner already knows
+	// about projects, so the dependency is wired here instead of in the service.
+	projects.SetBusyChecker(runs.Busy)
 	tokens := services.NewTokens(db, log, audit)
 	gamService := services.NewGAM(paths, projects, settings, audit, log)
+	actions := services.NewActions(projects, runs, settings, gamService)
 	stats := services.NewStats(db, runs, gamService, tokens, auth)
 
 	if found, err := projects.List(ctx); err != nil {
@@ -144,6 +148,7 @@ func run() error {
 		Settings: settings,
 		Audit:    audit,
 		GAM:      gamService,
+		Actions:  actions,
 		Stats:    stats,
 		UI:       ui,
 	}).Handler()

@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/ivancarlosti/webgam/internal/gam"
 	"github.com/ivancarlosti/webgam/internal/models"
 )
 
@@ -32,6 +33,14 @@ func (r *run) emit(event RunEvent) {
 			// can always re-read the run once it catches up.
 		}
 	}
+}
+
+// meta writes a transcript line the server produced itself. The line is part of
+// stdout, so the stored run shows the whole story, and it streams as a meta
+// event so the console can style it differently from GAM output.
+func (r *run) meta(text string) {
+	r.stdout.Append(text)
+	r.emit(RunEvent{Type: EventMeta, Stream: "meta", Data: text})
 }
 
 // chunk is the sink handed to the runner.
@@ -76,7 +85,25 @@ func (r *run) view() RunView {
 		FinishedAt:  r.finishedAt,
 		DurationMS:  duration,
 		CreatedAt:   r.createdAt,
+		Action:      r.action,
+		Steps:       stepRecords(r.steps),
 	}
+}
+
+// stepRecords renders the steps of a live run for the API.
+func stepRecords(steps []RunStep) []models.RunStepRecord {
+	if len(steps) == 0 {
+		return []models.RunStepRecord{}
+	}
+	records := make([]models.RunStepRecord, len(steps))
+	for index, step := range steps {
+		records[index] = models.RunStepRecord{
+			Title:   step.Title,
+			Argv:    step.Argv,
+			Command: gam.Join(step.Argv),
+		}
+	}
+	return records
 }
 
 func (s *Runs) view(job *run) *RunView {
@@ -105,6 +132,8 @@ func runViewFromModel(row *models.Run) RunView {
 		FinishedAt:  row.FinishedAt,
 		DurationMS:  row.DurationMS,
 		CreatedAt:   row.CreatedAt,
+		Action:      row.Action,
+		Steps:       row.Steps(),
 	}
 }
 

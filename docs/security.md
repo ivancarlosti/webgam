@@ -65,6 +65,14 @@ identity is established.
 - `POST /api/session` needs the CSRF cookie as well: load the console once
   (`GET /api/session` seeds `webgam_csrf`) and echo it in `X-CSRF-Token`. The
   login budget is keyed on `IP|login`.
+- The two cookies have **different** `HttpOnly` settings on purpose. The session
+  cookie is written with a literal `HttpOnly: true` (`setSessionCookie`), so no
+  JavaScript can read it. `webgam_csrf` is written by `setCSRFCookie` with
+  `HttpOnly: false`, because the SPA has to read it to copy it into the header;
+  it carries no credential, only a random value the server compares against the
+  cookie of the same request. Making it unreadable would break the mechanism
+  without removing any capability from an attacker who can already run script
+  in the page.
 
 ## API token
 
@@ -89,6 +97,30 @@ The token API is read/execute only: no project creation, no credential upload,
 no settings change, no token management, no audit read. A stolen token can run
 what the GAM account can already run — which is why the token also has an IP
 allow-list and why `GAM_ALLOW_RAW_COMMANDS=false` is worth considering.
+
+## Preprogrammed actions
+
+The recipes on the project page are not a reduced-permission path: they run the
+same argv through the same guard as a typed command, with the same credentials.
+
+- **Destructive recipes need an explicit confirmation.** The API refuses one
+  without `confirmed: true` (`invalid_request`) and the UI asks for a checkbox
+  before it enables the button, because the recipe renames, archives, moves or
+  delegates — things that cannot be undone from the console.
+- **The token API reaches them too.** A stolen token can run `transfer-drive` or
+  `offboard-user` against any enabled project, so the IP allow-lists and
+  `GAM_ALLOW_RAW_COMMANDS=false` matter more than before: with strict mode on,
+  only the two inspection recipes are offered (`action_blocked` for the rest).
+- **Parameters cannot become a command.** Values are validated per kind (email,
+  Drive ID, calendar ID, free text), rejected when they contain control
+  characters or start with `-`, and inserted as a single argv element. Nothing is
+  re-parsed and no shell is involved.
+- **Output is scraped, and that is contained.** Only `move-drive-new-shared`
+  reads a value back (the Shared Drive ID). A malformed scrape aborts the run
+  before the step that would use it, so a wrong ID can never reach an ACL call.
+- **Everything is audited.** Each action is a run: `run.start` on the way in and
+  the final status on the way out, with the recipe name in the target. A project
+  delete adds `project.delete`.
 
 ## Command injection
 

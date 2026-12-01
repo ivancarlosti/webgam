@@ -170,6 +170,49 @@ func (c *Cfg) Set(section, key, value string) error {
 	return nil
 }
 
+// RemoveSection deletes a section and its body, keeping every other line as it
+// was: comments, blank lines, ordering and unknown keys all survive. Trailing
+// blank and comment lines that sit in front of the next header are left in
+// place, because they document that section rather than the one being removed.
+// It reports whether anything changed.
+func (c *Cfg) RemoveSection(section string) bool {
+	start, next, ok := c.bounds(section)
+	if !ok {
+		return false
+	}
+	end := next
+	// A body may end with blank lines and with the comments that introduce the
+	// following header; those lines stay, everything before them goes.
+	last := next - 1
+	for last >= start+1 && strings.TrimSpace(c.lines[last]) == "" {
+		last--
+	}
+	if last >= start+1 {
+		trimmed := strings.TrimSpace(c.lines[last])
+		if strings.HasPrefix(trimmed, ";") || strings.HasPrefix(trimmed, "#") {
+			end = last
+			for end > start+1 {
+				previous := strings.TrimSpace(c.lines[end-1])
+				if previous != "" && !strings.HasPrefix(previous, ";") && !strings.HasPrefix(previous, "#") {
+					break
+				}
+				end--
+			}
+		}
+	}
+	// Drop the blank separator above the header so the neighbours keep a single
+	// separation between them.
+	if start > 0 && strings.TrimSpace(c.lines[start-1]) == "" {
+		start--
+	}
+	updated := make([]string, 0, len(c.lines))
+	updated = append(updated, c.lines[:start]...)
+	updated = append(updated, c.lines[end:]...)
+	c.lines = updated
+	c.dirty = true
+	return true
+}
+
 // Save writes the document atomically with 0600 permissions.
 func (c *Cfg) Save() error {
 	if !c.dirty {

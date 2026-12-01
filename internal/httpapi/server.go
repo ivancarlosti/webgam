@@ -43,6 +43,7 @@ type Deps struct {
 	Settings *services.Settings
 	Audit    *services.Audit
 	GAM      *services.GAMService
+	Actions  *services.Actions
 	Stats    *services.Stats
 	UI       fs.FS
 }
@@ -58,6 +59,7 @@ type Server struct {
 	settings *services.Settings
 	audit    *services.Audit
 	gam      *services.GAMService
+	actions  *services.Actions
 	stats    *services.Stats
 	ui       fs.FS
 }
@@ -74,6 +76,7 @@ func New(deps Deps) *Server {
 		settings: deps.Settings,
 		audit:    deps.Audit,
 		gam:      deps.GAM,
+		actions:  deps.Actions,
 		stats:    deps.Stats,
 		ui:       deps.UI,
 	}
@@ -115,7 +118,10 @@ func (s *Server) Handler() http.Handler {
 	console.POST("/projects", s.createProject)
 	console.GET("/projects/:slug", s.getProject)
 	console.PATCH("/projects/:slug", s.updateProject)
+	console.DELETE("/projects/:slug", s.deleteProject)
 	console.POST("/projects/:slug/verify", s.verifyProject)
+	console.GET("/projects/:slug/actions", s.listActions)
+	console.POST("/projects/:slug/actions/:action", s.runAction)
 	console.PUT("/projects/:slug/credentials/:kind", s.uploadCredential)
 	console.DELETE("/projects/:slug/credentials/:kind", s.deleteCredential)
 	console.GET("/runs", s.listRuns)
@@ -139,6 +145,8 @@ func (s *Server) Handler() http.Handler {
 	machine.GET("/version", s.apiVersion)
 	machine.GET("/projects", s.apiProjects)
 	machine.GET("/projects/:slug", s.apiProject)
+	machine.GET("/projects/:slug/actions", s.apiListActions)
+	machine.POST("/projects/:slug/actions/:action", s.apiRunAction)
 	machine.GET("/runs", s.apiRuns)
 	machine.POST("/runs", s.apiStartRun)
 	machine.GET("/runs/:id", s.apiRun)
@@ -194,20 +202,38 @@ func (s *Server) secureCookies() bool {
 	return strings.HasPrefix(strings.ToLower(s.cfg.AppURL), "https://")
 }
 
-func (s *Server) setCookie(c *gin.Context, name, value string, maxAge int, httpOnly bool) {
+// setSessionCookie stores a credential cookie. HttpOnly is a literal here so the
+// value is never reachable from JavaScript, whatever the caller passes in.
+func (s *Server) setSessionCookie(c *gin.Context, name, value string, maxAge int) {
 	http.SetCookie(c.Writer, &http.Cookie{
 		Name:     name,
 		Value:    value,
 		Path:     "/",
 		MaxAge:   maxAge,
-		HttpOnly: httpOnly,
+		HttpOnly: true,
+		Secure:   s.secureCookies(),
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// setCSRFCookie stores the double-submit token. Unlike the session cookie it is
+// deliberately readable by same-origin JavaScript: the SPA copies it into the
+// X-CSRF-Token header and the server compares the two. It carries no
+// credential, so HttpOnly would break the mechanism without adding safety.
+func (s *Server) setCSRFCookie(c *gin.Context, value string, maxAge int) {
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     csrfCookie,
+		Value:    value,
+		Path:     "/",
+		MaxAge:   maxAge,
+		HttpOnly: false,
 		Secure:   s.secureCookies(),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
 
 func (s *Server) clearCookie(c *gin.Context, name string) {
-	s.setCookie(c, name, "", -1, true)
+	s.setSessionCookie(c, name, "", -1)
 }
 
 // ---- middleware ---------------------------------------------------------
@@ -256,7 +282,7 @@ func (s *Server) csrf() gin.HandlerFunc {
 			if _, err := c.Cookie(csrfCookie); err != nil {
 				token, genErr := crypto.RandomToken(24)
 				if genErr == nil {
-					s.setCookie(c, csrfCookie, token, int((12 * time.Hour).Seconds()), false)
+					s.setCSRFCookie(c, token, int((12 * time.Hour).Seconds()))
 				}
 			}
 			c.Next()

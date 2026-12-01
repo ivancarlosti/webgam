@@ -20,6 +20,7 @@ const (
 	ActionTokenIP       = "token.network"
 	ActionProjectSync   = "project.sync"
 	ActionProjectEdit   = "project.update"
+	ActionProjectDelete = "project.delete"
 	ActionProjectCred   = "project.credentials"
 	ActionProjectVerify = "project.verify"
 	ActionRunStart      = "run.start"
@@ -86,7 +87,9 @@ func (a *Audit) List(ctx context.Context, filter AuditFilter) ([]models.AuditLog
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, As(err)
 	}
-	rows := make([]models.AuditLog, 0, filter.Limit)
+	// Capacity is clamped before it reaches make: the value comes from the
+	// query string, so it must never size an allocation directly.
+	rows := make([]models.AuditLog, 0, clampLimit(filter.Limit))
 	if err := query.Order("at DESC, id DESC").
 		Limit(clampLimit(filter.Limit)).Offset(maxOffset(filter.Offset)).
 		Find(&rows).Error; err != nil {

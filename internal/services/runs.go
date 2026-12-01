@@ -2,7 +2,9 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -21,10 +23,36 @@ const (
 	queuePoll = 200 * time.Millisecond
 )
 
-// StartInput describes a run to start.
+// RunStep is one GAM invocation of a multi-step action. The action service
+// renders the argv; the runner adds the delays, the capture and the transcript.
+type RunStep struct {
+	// Title names the step in the transcript and in the history page.
+	Title string
+	// Argv is the validated argument vector of this step.
+	Argv []string
+	// DelaySeconds pauses before the step: some Google APIs need a moment
+	// before the resource they just created accepts the next call.
+	DelaySeconds int
+	// ContinueOnError keeps going when the step fails; the run is still
+	// reported as failed, but the remaining steps run.
+	ContinueOnError bool
+	// Capture names a value read from this step's stdout. Later steps refer to
+	// it as {{captured.<name>}}.
+	Capture string
+	// CapturePattern is the regular expression, with one capture group, used to
+	// read Capture from the step output.
+	CapturePattern string
+	// CaptureHint explains what to do when the value cannot be read.
+	CaptureHint string
+}
+
+// StartInput describes a run to start. A single command sets Argv; an action
+// sets Steps and Action instead.
 type StartInput struct {
 	ProjectSlug string
 	Argv        []string
+	Steps       []RunStep
+	Action      string
 	Operator    string
 	ClientIP    string
 	Source      models.RunSource
@@ -34,24 +62,26 @@ type StartInput struct {
 
 // RunView is the JSON shape of a run.
 type RunView struct {
-	ID          uint             `json:"id"`
-	ProjectSlug string           `json:"project_slug"`
-	Command     string           `json:"command"`
-	Argv        []string         `json:"argv"`
-	Status      models.RunStatus `json:"status"`
-	ExitCode    *int             `json:"exit_code"`
-	Stdout      string           `json:"stdout"`
-	Stderr      string           `json:"stderr"`
-	Truncated   bool             `json:"truncated"`
-	Interactive bool             `json:"interactive"`
-	Error       string           `json:"error"`
-	Operator    string           `json:"operator"`
-	ClientIP    string           `json:"client_ip"`
-	Source      models.RunSource `json:"source"`
-	StartedAt   *time.Time       `json:"started_at"`
-	FinishedAt  *time.Time       `json:"finished_at"`
-	DurationMS  int64            `json:"duration_ms"`
-	CreatedAt   time.Time        `json:"created_at"`
+	ID          uint                   `json:"id"`
+	ProjectSlug string                 `json:"project_slug"`
+	Command     string                 `json:"command"`
+	Argv        []string               `json:"argv"`
+	Action      string                 `json:"action"`
+	Steps       []models.RunStepRecord `json:"steps"`
+	Status      models.RunStatus       `json:"status"`
+	ExitCode    *int                   `json:"exit_code"`
+	Stdout      string                 `json:"stdout"`
+	Stderr      string                 `json:"stderr"`
+	Truncated   bool                   `json:"truncated"`
+	Interactive bool                   `json:"interactive"`
+	Error       string                 `json:"error"`
+	Operator    string                 `json:"operator"`
+	ClientIP    string                 `json:"client_ip"`
+	Source      models.RunSource       `json:"source"`
+	StartedAt   *time.Time             `json:"started_at"`
+	FinishedAt  *time.Time             `json:"finished_at"`
+	DurationMS  int64                  `json:"duration_ms"`
+	CreatedAt   time.Time              `json:"created_at"`
 }
 
 // RunEvent is one message of the stream.
@@ -72,8 +102,19 @@ const (
 	EventSnapshot = "snapshot"
 	EventStdout   = "stdout"
 	EventStderr   = "stderr"
-	EventStatus   = "status"
-	EventEnd      = "end"
+	// EventMeta carries transcript lines the server writes itself: the command
+	// of each step, the wait between steps and the captured values.
+	EventMeta   = "meta"
+	EventStatus = "status"
+	EventEnd    = "end"
+)
+
+// Run limits.
+const (
+	// maxSteps bounds one action.
+	maxSteps = 16
+	// maxStepDelay bounds the pause before one step.
+	maxStepDelay = 300
 )
 
 // run is the in-memory state of a live run.
@@ -82,6 +123,9 @@ type run struct {
 	project     string
 	command     string
 	argv        []string
+	action      string
+	steps       []RunStep
+	patterns    []*regexp.Regexp
 	operator    string
 	clientIP    string
 	source      models.RunSource
@@ -214,13 +258,28 @@ func (s *Runs) unregister(id uint) {
 	s.mu.Unlock()
 }
 
+// Busy reports whether the project has a run in flight. Deleting a project
+// needs this: a live process still holds the section and the credential files.
+func (s *Runs) Busy(slug string) bool {
+	lock := s.projectLock(slug)
+	if lock.TryLock() {
+		lock.Unlock()
+		return false
+	}
+	return true
+}
+
 // Start validates, queues and launches a run.
 func (s *Runs) Start(ctx context.Context, input StartInput) (*RunView, error) {
 	if !input.Source.Valid() {
 		return nil, BadRequest(CodeInvalidRequest, "unknown run source %q", input.Source)
 	}
-	if err := gam.Validate(input.Argv, s.settings.AllowRawCommands()); err != nil {
-		return nil, BadRequest(CodeGamRejected, "%s", strings.TrimPrefix(err.Error(), "gam: "))
+	if len(input.Action) > 64 {
+		return nil, BadRequest(CodeInvalidRequest, "the action name is longer than 64 characters")
+	}
+	steps, patterns, err := s.prepareSteps(input)
+	if err != nil {
+		return nil, err
 	}
 	credentials, err := s.projects.Credentials(ctx, input.ProjectSlug)
 	if err != nil {
@@ -239,6 +298,7 @@ func (s *Runs) Start(ctx context.Context, input StartInput) (*RunView, error) {
 	now := time.Now().UTC()
 	row := models.Run{
 		ProjectSlug: input.ProjectSlug,
+		Action:      input.Action,
 		Status:      models.RunQueued,
 		Interactive: input.Interactive,
 		Operator:    input.Operator,
@@ -246,7 +306,17 @@ func (s *Runs) Start(ctx context.Context, input StartInput) (*RunView, error) {
 		Source:      input.Source,
 		CreatedAt:   now,
 	}
-	row.SetArgv(input.Argv)
+	row.SetArgv(steps[0].Argv)
+	row.Command = summarizeCommand(input.Action, steps)
+	records := make([]models.RunStepRecord, len(steps))
+	for index, step := range steps {
+		records[index] = models.RunStepRecord{
+			Title:   step.Title,
+			Argv:    step.Argv,
+			Command: gam.Join(step.Argv),
+		}
+	}
+	row.SetSteps(records)
 	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
 		lock.Unlock()
 		return nil, As(err)
@@ -256,7 +326,10 @@ func (s *Runs) Start(ctx context.Context, input StartInput) (*RunView, error) {
 		id:          row.ID,
 		project:     input.ProjectSlug,
 		command:     row.Command,
-		argv:        input.Argv,
+		argv:        steps[0].Argv,
+		action:      input.Action,
+		steps:       steps,
+		patterns:    patterns,
 		operator:    input.Operator,
 		clientIP:    input.ClientIP,
 		source:      input.Source,
@@ -277,12 +350,71 @@ func (s *Runs) Start(ctx context.Context, input StartInput) (*RunView, error) {
 		Project: input.ProjectSlug, Target: row.Command, Detail: string(input.Source),
 	})
 
-	go s.execute(job, input, credentials, bin, lock)
+	go s.execute(job, credentials, bin, lock)
 	return s.view(job), nil
 }
 
-// execute waits for a process slot, runs GAM and records the outcome.
-func (s *Runs) execute(job *run, input StartInput, credentials Credentials, bin string, lock *sync.Mutex) {
+// prepareSteps normalises a single command into a one-step run and applies the
+// command guard to every step before anything reaches the database.
+func (s *Runs) prepareSteps(input StartInput) ([]RunStep, []*regexp.Regexp, error) {
+	steps := input.Steps
+	if len(steps) == 0 {
+		steps = []RunStep{{Argv: input.Argv}}
+	}
+	if len(steps) > maxSteps {
+		return nil, nil, BadRequest(CodeInvalidRequest, "an action has at most %d steps", maxSteps)
+	}
+	if input.Interactive && len(steps) > 1 {
+		return nil, nil, BadRequest(CodeInvalidRequest, "an action cannot be interactive")
+	}
+	allowRaw := s.settings.AllowRawCommands()
+	patterns := make([]*regexp.Regexp, len(steps))
+	for index, step := range steps {
+		label := stepLabel(index, step.Title)
+		if err := gam.Validate(step.Argv, allowRaw); err != nil {
+			return nil, nil, BadRequest(CodeGamRejected, "%s: %s", label, strings.TrimPrefix(err.Error(), "gam: "))
+		}
+		if step.DelaySeconds < 0 || step.DelaySeconds > maxStepDelay {
+			return nil, nil, BadRequest(CodeInvalidRequest, "%s: the delay must be between 0 and %d seconds", label, maxStepDelay)
+		}
+		if step.Capture == "" {
+			continue
+		}
+		pattern, err := regexp.Compile(step.CapturePattern)
+		if err != nil {
+			return nil, nil, BadRequest(CodeInvalidRequest, "%s: invalid capture pattern: %v", label, err)
+		}
+		if pattern.NumSubexp() < 1 {
+			return nil, nil, BadRequest(CodeInvalidRequest, "%s: the capture pattern needs one group", label)
+		}
+		patterns[index] = pattern
+	}
+	return steps, patterns, nil
+}
+
+// summarizeCommand is the one-line description shown in the run history.
+func summarizeCommand(action string, steps []RunStep) string {
+	if len(steps) == 1 {
+		return gam.Join(steps[0].Argv)
+	}
+	if action != "" {
+		return fmt.Sprintf("%s (%d steps)", action, len(steps))
+	}
+	return fmt.Sprintf("%d steps", len(steps))
+}
+
+// stepLabel names a step in an error message.
+func stepLabel(index int, title string) string {
+	if title == "" {
+		return fmt.Sprintf("step %d", index+1)
+	}
+	return fmt.Sprintf("step %d (%s)", index+1, title)
+}
+
+// execute waits for a process slot, runs every step of the job and records the
+// outcome. The configured timeout bounds the whole action, delays included: a
+// multi-step recipe is one unit of work, not a sequence of unbounded commands.
+func (s *Runs) execute(job *run, credentials Credentials, bin string, lock *sync.Mutex) {
 	defer lock.Unlock()
 	defer s.unregister(job.id)
 	defer close(job.finished)
@@ -307,56 +439,229 @@ func (s *Runs) execute(job *run, input StartInput, credentials Credentials, bin 
 	job.mu.Unlock()
 	job.emit(RunEvent{Type: EventStatus, Status: models.RunRunning})
 
-	process, err := gam.Start(ctx, gam.ExecOptions{
-		Bin:  bin,
-		Argv: input.Argv,
-		Dir:  credentials.Project.ConfigDir,
-		Env: s.paths.GamEnv(gam.EnvOptions{
-			Section:     credentials.Section,
-			OAuthFile:   credentials.OAuthToken,
-			ServiceFile: credentials.ServiceAccount,
-		}),
-		OnChunk: job.chunk,
+	env := s.paths.GamEnv(gam.EnvOptions{
+		Section:     credentials.Section,
+		OAuthFile:   credentials.OAuthToken,
+		ServiceFile: credentials.ServiceAccount,
 	})
-	if err != nil {
-		s.settle(job, models.RunFailed, nil, err.Error())
+	captured := map[string]string{}
+	var lastCode int
+	failed := ""
+
+	for index, step := range job.steps {
+		label := stepLabel(index, step.Title)
+		if step.DelaySeconds > 0 {
+			job.meta(fmt.Sprintf("waiting %ds before %s\n", step.DelaySeconds, label))
+			if !sleepCtx(ctx, time.Duration(step.DelaySeconds)*time.Second) {
+				s.abandon(job, ctx, index > 0, lastCode)
+				return
+			}
+		}
+		argv, resolveErr := resolveStepArgv(step.Argv, captured)
+		if resolveErr != nil {
+			s.settle(job, models.RunFailed, nil, fmt.Sprintf("%s: %v", label, resolveErr))
+			return
+		}
+		if validateErr := gam.Validate(argv, s.settings.AllowRawCommands()); validateErr != nil {
+			s.settle(job, models.RunFailed, nil,
+				fmt.Sprintf("%s: %s", label, strings.TrimPrefix(validateErr.Error(), "gam: ")))
+			return
+		}
+		if len(job.steps) > 1 {
+			job.meta(fmt.Sprintf("\n\u25b8 %s\n$ gam %s\n", label, gam.Join(argv)))
+		}
+
+		output := &stepOutput{}
+		process, startErr := gam.Start(ctx, gam.ExecOptions{
+			Bin:  bin,
+			Argv: argv,
+			Dir:  credentials.Project.ConfigDir,
+			Env:  env,
+			OnChunk: func(stream, chunk string) {
+				job.chunk(stream, chunk)
+				output.append(stream, chunk)
+			},
+		})
+		if startErr != nil {
+			s.settle(job, models.RunFailed, nil, startErr.Error())
+			return
+		}
+
+		job.mu.Lock()
+		job.process = process
+		canceled := job.canceled
+		job.mu.Unlock()
+		if canceled {
+			process.Cancel()
+		}
+
+		code, waitErr := process.Wait()
+		lastCode = code
+
+		job.mu.Lock()
+		job.process = nil
+		canceled = job.canceled
+		job.mu.Unlock()
+
+		switch {
+		case ctx.Err() != nil && !canceled:
+			s.settle(job, models.RunFailed, &lastCode, "the run exceeded the configured timeout")
+			return
+		case canceled:
+			s.settle(job, models.RunCanceled, &lastCode, "")
+			return
+		case waitErr != nil && code < 0:
+			s.settle(job, models.RunFailed, nil, waitErr.Error())
+			return
+		}
+
+		if step.Capture != "" {
+			value := captureValue(job.patterns[index], output.stdoutText())
+			switch {
+			case value != "":
+				captured[step.Capture] = value
+				job.meta(fmt.Sprintf("captured %s = %s\n", step.Capture, value))
+			case code == 0:
+				hint := step.CaptureHint
+				if hint == "" {
+					hint = "the expected value was not found in the output"
+				}
+				s.settle(job, models.RunFailed, &lastCode, fmt.Sprintf("%s: %s", label, hint))
+				return
+			}
+		}
+
+		if code == 0 {
+			continue
+		}
+		message := fmt.Sprintf("%s: %s", label, stepFailureMessage(output.stderrText()))
+		if failed == "" {
+			failed = message
+		}
+		if !step.ContinueOnError {
+			s.settle(job, models.RunFailed, &lastCode, message)
+			return
+		}
+		job.meta(fmt.Sprintf("step failed, continuing: %s\n", message))
+	}
+
+	if failed != "" {
+		s.settle(job, models.RunFailed, &lastCode, failed)
 		return
 	}
+	s.settle(job, models.RunSucceeded, &lastCode, "")
+}
 
+// abandon settles a run whose context ended while it was waiting between steps.
+func (s *Runs) abandon(job *run, ctx context.Context, hasCode bool, lastCode int) {
 	job.mu.Lock()
-	job.process = process
 	canceled := job.canceled
 	job.mu.Unlock()
-	if canceled {
-		process.Cancel()
-	}
-
-	code, waitErr := process.Wait()
-	finished := time.Now().UTC()
-	exit := code
-
-	job.mu.Lock()
-	job.finishedAt = &finished
-	job.process = nil
-	canceled = job.canceled
-	job.mu.Unlock()
-
+	exit := codePointer(hasCode, lastCode)
 	switch {
-	case ctx.Err() != nil && !canceled:
-		s.settle(job, models.RunFailed, &exit, "the run exceeded the configured timeout")
 	case canceled:
-		s.settle(job, models.RunCanceled, &exit, "")
-	case waitErr != nil && code < 0:
-		s.settle(job, models.RunFailed, nil, waitErr.Error())
-	case code == 0:
-		s.settle(job, models.RunSucceeded, &exit, "")
+		s.settle(job, models.RunCanceled, exit, "")
+	case ctx.Err() != nil:
+		s.settle(job, models.RunFailed, exit, "the run exceeded the configured timeout")
 	default:
-		message := "gam exited with a non-zero status"
-		if stderr := job.stderr.String(); strings.TrimSpace(stderr) != "" {
-			message = firstLine(stderr)
-		}
-		s.settle(job, models.RunFailed, &exit, message)
+		s.settle(job, models.RunCanceled, exit, "the run was canceled while waiting")
 	}
+}
+
+// codePointer keeps the exit code of the last step that actually ran.
+func codePointer(set bool, code int) *int {
+	if !set {
+		return nil
+	}
+	value := code
+	return &value
+}
+
+// stepFailureMessage picks the most useful line of a failed step.
+func stepFailureMessage(stderr string) string {
+	if strings.TrimSpace(stderr) != "" {
+		return firstLine(stderr)
+	}
+	return "gam exited with a non-zero status"
+}
+
+// sleepCtx waits for d, returning false when the context ends first.
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// capturedPattern matches a placeholder filled in at run time.
+var capturedPattern = regexp.MustCompile(`\{\{captured\.([a-zA-Z0-9_]+)\}\}`)
+
+// resolveStepArgv replaces the values captured by the previous steps. A missing
+// value aborts the step instead of running GAM with a literal placeholder.
+func resolveStepArgv(argv []string, captured map[string]string) ([]string, error) {
+	out := make([]string, len(argv))
+	for index, token := range argv {
+		missing := ""
+		out[index] = capturedPattern.ReplaceAllStringFunc(token, func(match string) string {
+			name := capturedPattern.FindStringSubmatch(match)[1]
+			value, ok := captured[name]
+			if !ok || value == "" {
+				missing = name
+				return match
+			}
+			return value
+		})
+		if missing != "" {
+			return nil, fmt.Errorf("the value {{captured.%s}} was not captured", missing)
+		}
+	}
+	return out, nil
+}
+
+// captureValue returns the first capture group of pattern in text.
+func captureValue(pattern *regexp.Regexp, text string) string {
+	if pattern == nil {
+		return ""
+	}
+	match := pattern.FindStringSubmatch(text)
+	if len(match) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(match[1])
+}
+
+// stepOutput keeps the output of one step: capture patterns and failure
+// messages must see that step only, never the whole transcript.
+type stepOutput struct {
+	mu     sync.Mutex
+	stdout strings.Builder
+	stderr strings.Builder
+}
+
+func (o *stepOutput) append(stream, text string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if stream == "stderr" {
+		o.stderr.WriteString(text)
+		return
+	}
+	o.stdout.WriteString(text)
+}
+
+func (o *stepOutput) stdoutText() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.stdout.String()
+}
+
+func (o *stepOutput) stderrText() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.stderr.String()
 }
 
 // settle stores the final state, emits the end event and releases the buffers.

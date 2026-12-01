@@ -82,6 +82,27 @@ sees:
 docker compose exec webgam cat /data/gam/gam.cfg
 ```
 
+## Deleting a project
+
+`DELETE /api/projects/:slug` removes a project nobody needs any more. It must be
+**disabled** first (`project_enabled`, 409) and must not have a run in flight
+(`project_busy`, 409): a live process still holds the section and the credential
+files.
+
+The order of the writes is deliberate. The `[section]` is removed from `gam.cfg`
+and saved first, then the cached row is deleted:
+
+- a crash in between leaves a **missing** row — the listing shows it and a second
+  delete finishes the job;
+- the reverse order would leave a section pointing at a folder the console had
+  already forgotten.
+
+The folder is kept unless the caller sends `{"delete_files":true}`. The purge is
+refused for anything the layout depends on — the mount root, `projects/`,
+`cache/`, `tmp/`, `gam.cfg` and any path outside `GAM_CONFIG_DIR`. Run history
+and audit rows stay, because deleting a project is not deleting its evidence;
+the audit trail records `project.delete`.
+
 ## Credentials
 
 | File | Role |
@@ -113,6 +134,74 @@ OAUTHSERVICEFILE=<project>/oauth2service.json
 TERM=dumb NO_COLOR=1 LANG=C.UTF-8 TZ=UTC
 ```
 
+## Preprogrammed actions
+
+The project page offers the recipes operators used to type by hand, ported from
+the PowerShell console in `ivancarlosti/saasadmin` (`lib/GoogleWorkspace.ps1`)
+to GAM 7. They live in `internal/services/actions_catalog.go` as **data** — an
+argv per step, a delay, a capture — and are rendered per project; no recipe has
+its own Go code path.
+
+| Action | Category | Steps |
+| --- | --- | --- |
+| `inspect-user` | inspect | `info user`, `show calendars`, `show filelist`, `show delegates` |
+| `inspect-domain` | inspect | `info domain`, `print groups`, `print ous`, `print licenses` |
+| `add-user-to-group` | groups | `update group ... add member`, `info group` |
+| `offboard-user` | groups | `user ... delete groups`, `update group ... add member`, `info group` |
+| `move-drive-shared` | drive | `user ... move drivefile root shareddriveparentid ... mergewithparent`, `print shareddrives` |
+| `move-drive-new-shared` | drive | `create shareddrive ... returnidonly` (captured), pause, `move drivefile`, `print shareddriveacls` |
+| `transfer-drive` | drive | `user ... transfer drive`, `show filelist` |
+| `transfer-calendars` | calendars | `show calendars`, `calendars ... transfer ownership`, `show settings` |
+| `add-delegate` | gmail | `user ... delegate to`, `show delegates` |
+| `remove-delegate` | gmail | `user ... delete delegate`, `show delegates` |
+
+### Placeholders
+
+| Placeholder | Value |
+| --- | --- |
+| `{{param}}` | one validated parameter: email, Drive ID, calendar ID or free text |
+| `{{user.local}}` / `{{user.domain}}` | the two halves of the `user` parameter |
+| `{{stamp}}` | UTC `20060102-150405`, for names that must be unique |
+| `{{captured.<name>}}` | a value scraped from an earlier step's stdout |
+
+One argv element per token and never a shell: a parameter value is never
+re-parsed, so a quote or a `;` stays data. Every step goes through the same
+command guard as a typed command, and a `{{captured.x}}` that was never captured
+aborts the step instead of reaching GAM as a literal.
+
+### Steps, delays and capture
+
+- A recipe is **one run** with one `GAM_TIMEOUT_SECONDS` budget, delays included.
+  `min_timeout_seconds` is published per recipe and the UI warns when the
+  configured timeout is below it.
+- `move-drive-new-shared` is the only recipe with a capture: it reads the new
+  Shared Drive ID from `gam create shareddrive ... returnidonly` and feeds it to
+  the move. If the output has no drive ID the run stops **before** touching any
+  ACL and tells the operator to create the drive by hand and use
+  `move-drive-shared`.
+- Steps marked `ContinueOnError` are the read-only reports: they keep going after
+  a failure so the transcript stays complete. The run is still reported as
+  failed — a failed step is never silent.
+- GAM never prompts here. Every mutating verb carries its own flag, so no step
+  waits for input that cannot arrive.
+
+### Strict mode
+
+`requires_raw` is computed with `gam.RequiresRaw`, the guard itself, so the
+catalogue cannot drift from the runner: a recipe that needs
+`GAM_ALLOW_RAW_COMMANDS=true` is listed as unavailable (`action_blocked`, 409)
+instead of half-running. The inspection recipes work in strict mode; everything
+that changes Google Workspace data does not.
+
+### GAM 7 verbs
+
+`shareddrive`, `shareddriveparentid`, `shareddriveacls` and `print shareddrives`
+are the GAM 7 spellings; the GAM 6 `teamdrive*` names are gone from the binary
+the image installs (`v7.11.1`). `gam user <user> move drivefile root
+shareddriveparentid <id> mergewithparent` is the documented way to move My Drive
+into a Shared Drive: the Drive API cannot move a folder between the two, so GAM
+copies it and re-parents the content.
+
 ## Command guard
 
 argv is built without a shell: `gam.Split` does the quoting itself, so no
@@ -131,7 +220,8 @@ globbing, expansion or substitution ever reaches a process.
   `report`, `reports`, and no token may be one of the destructive verbs
   (`delete`, `remove`, `purge`, `wipe`, `empty`, `clear`, `reset`, `rename`,
   `suspend`, `unsuspend`, `archive`, `transfer`, `move`, `update`, `create`,
-  `add`, `change`, `modify`, `set`, `unset`, `disable`, `enable`).
+  `add`, `change`, `modify`, `set`, `unset`, `disable`, `enable`, `delegate` —
+  `show delegates` uses a different token and stays allowed).
 
 Strict mode is a safety net against a mistyped destructive command, not a
 sandbox: with `true` an operator can do anything the GAM account can.
@@ -145,9 +235,10 @@ sandbox: with `true` an operator can do anything the GAM account can.
 - Output is kept in memory as it streams, up to `GAM_MAX_OUTPUT_BYTES` per
   stream — the *most recent* bytes, because the error at the end is what
   matters. Beyond the limit the run is flagged `truncated`.
-- Each execution is bounded by `GAM_TIMEOUT_SECONDS`; cancelling sends SIGTERM
-  to the whole process group and SIGKILL five seconds later, because GAM's
-  bootloader forks.
+- Each execution is bounded by `GAM_TIMEOUT_SECONDS`; a preprogrammed action
+  spends that one budget across all of its steps, delays included. Cancelling
+  sends SIGTERM to the whole process group and SIGKILL five seconds later,
+  because GAM's bootloader forks.
 - `GAM_MAX_CONCURRENT_RUNS` is a global budget: a project may have at most one
   run at a time (`409 project_busy` otherwise), and a run that finds no free
   global slot stays `queued`, retrying every 200 ms until a slot frees up.

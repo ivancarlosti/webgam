@@ -51,7 +51,10 @@ the `webgam_csrf` cookie.
 | `POST` | `/api/projects` | `{"slug":"acme","admin_email":"admin@acme.example","customer_id":"C01abcd2e"}` — creates the folder and the `[acme]` section. |
 | `GET` | `/api/projects/:slug` | One project. |
 | `PATCH` | `/api/projects/:slug` | `{"admin_email":"...","customer_id":"...","enabled":false}` — omitted fields are untouched. |
+| `DELETE` | `/api/projects/:slug` | Deletes a **disabled** project: the `gam.cfg` section and the cached row. `{"delete_files":true}` also purges the project folder. Answers `204`. Run history and audit rows are kept. |
 | `POST` | `/api/projects/:slug/verify` | Runs `gam info domain`; returns `{"ok","exit_code","stdout","stderr","error"}`. |
+| `GET` | `/api/projects/:slug/actions` | The preprogrammed GAM recipes with their parameters, steps, `destructive`, `requires_raw`, `min_timeout_seconds`, `timeout_ok` and — when blocked — `blocked_code` / `blocked_reason`. |
+| `POST` | `/api/projects/:slug/actions/:action` | `{"params":{"user":"jane@example.com"},"confirmed":true}` — renders the recipe and starts one multi-step run. Answers `201` with the run. Destructive recipes need `confirmed: true`. |
 | `PUT` | `/api/projects/:slug/credentials/:kind` | Multipart upload (`file` field) of `client_secrets`, `service_account` or `oauth_token`; stored `0600`. |
 | `DELETE` | `/api/projects/:slug/credentials/:kind` | Removes one credential file. |
 | `GET` | `/api/runs` | History, newest first. `?project=&status=&limit=&offset=` |
@@ -78,6 +81,8 @@ GET  /api/v1/health
 GET  /api/v1/version
 GET  /api/v1/projects
 GET  /api/v1/projects/:slug
+GET  /api/v1/projects/:slug/actions
+POST /api/v1/projects/:slug/actions/:action
 GET  /api/v1/runs
 POST /api/v1/runs
 GET  /api/v1/runs/:id
@@ -86,8 +91,10 @@ POST /api/v1/runs/:id/input
 GET  /api/v1/runs/:id/stream
 ```
 
-The token API is read/execute only: projects, credentials, settings, tokens and
-the audit trail are console-only.
+The token API is read/execute only: deleting a project, credentials, settings,
+tokens and the audit trail are console-only. The recipes themselves are
+reachable, destructive ones included — see
+[security.md](security.md#preprogrammed-actions).
 
 ## Streaming
 
@@ -117,7 +124,11 @@ data: {"sequence":4,"type":"end","status":"succeeded","exit_code":0,"at":"..."}
 ```
 
 - Event types: `snapshot` (state marker for a run this server is not attached
-  to), `stdout`, `stderr`, `status`, `end`.
+  to), `stdout`, `stderr`, `meta`, `status`, `end`.
+- `meta` carries the transcript lines the server writes itself: the `$ gam ...`
+  line of each step, the wait between steps and the values scraped from the
+  output. The same lines are appended to the stored `stdout`, so the history
+  page shows the whole story.
 - The SSE `id` is the sequence number; reconnect with `?since=<last id>` to
   resume without duplicates. A live run replays its in-memory buffer (the last
   8192 events) and then follows the process.
@@ -161,6 +172,22 @@ curl -s -b jar -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
                "gam_max_concurrent_runs":2,"gam_max_output_bytes":262144,
                "retention_days":30,"allow_raw_commands":true}' \
      $BASE/api/settings
+
+# delete a disabled project, keeping its folder
+curl -s -o /dev/null -w '%{http_code}\n' -b jar -H "X-CSRF-Token: $CSRF" \
+     -X DELETE -H 'Content-Type: application/json' -d '{"delete_files":false}' \
+     $BASE/api/projects/acme
+
+# list the preprogrammed actions of a project
+curl -s -b jar $BASE/api/projects/acme/actions | jq '.items[] | {id, available, destructive}'
+```
+
+```bash
+# run a recipe with the API token and follow the transcript
+ID=$(curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+      -d '{"params":{"user":"jane@example.com"}}' \
+      $BASE/api/v1/projects/acme/actions/inspect-user | jq -r .id)
+curl -sN -H "Authorization: Bearer $TOKEN" $BASE/api/v1/runs/$ID/stream
 ```
 
 ## Error codes
@@ -175,7 +202,10 @@ curl -s -b jar -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
 | `forbidden` / `ip_not_allowed` | 403 | Address outside the allow-lists, or a disabled capability. |
 | `project_unknown` | 404 / 409 | No such project, or the folder is not ready (refresh the list). |
 | `project_disabled` | 403 | The project is disabled in the console. |
+| `project_enabled` | 409 | Deleting a project that is still enabled: disable it first. |
 | `project_busy` | 409 | The project already has a run in flight. |
+| `action_unknown` | 404 | No such preprogrammed action. |
+| `action_blocked` | 409 | The recipe needs `GAM_ALLOW_RAW_COMMANDS=true`; the reason is in the message. |
 | `run_finished` | 409 | Input or cancel arrived for a run that already ended. |
 | `not_found` | 404 | Unknown resource, or an unknown API path (JSON, not the SPA shell). |
 | `invalid_request` | 400 / 409 | Malformed body, bad argv, bad locale/theme, unknown credential kind — or, with 409, a `gam.cfg` section that already exists. |

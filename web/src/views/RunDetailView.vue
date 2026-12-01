@@ -59,6 +59,9 @@ function handle(event: RunEvent) {
     case 'stderr':
       push('stderr', event.data ?? '')
       break
+    case 'meta':
+      push('meta', event.data ?? '')
+      break
     case 'status':
       if (current && event.status) {
         current.status = event.status
@@ -211,6 +214,17 @@ onBeforeUnmount(stop)
 
       <p v-if="run.error" class="notice fail">{{ run.error }}</p>
       <p v-if="run.truncated" class="notice warn">{{ t('runs.truncated') }}</p>
+
+      <template v-if="run.action || (run.steps && run.steps.length > 1)">
+        <h3>{{ t('runs.action') }}</h3>
+        <p class="small muted mono">{{ run.command }}</p>
+        <ol class="mono small">
+          <li v-for="(step, index) in run.steps" :key="index">
+            <span>{{ step.title || step.command }}</span>
+            <span class="muted"> · {{ step.command }}</span>
+          </li>
+        </ol>
+      </template>
     </section>
 
     <section class="card">

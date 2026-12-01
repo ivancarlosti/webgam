@@ -134,6 +134,89 @@ func TestCfgRejectsUnsafeInput(t *testing.T) {
 	}
 }
 
+func TestCfgRemoveSectionKeepsTheRest(t *testing.T) {
+	body := `; managed by GAM
+[DEFAULT]
+no_browser = false
+
+[acme]
+config_dir = projects/acme
+admin_email = admin@acme.example
+
+; beta goes here
+[beta]
+config_dir = projects/beta
+
+[gamma]
+config_dir = projects/gamma
+`
+	path := filepath.Join(t.TempDir(), "gam.cfg")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	cfg, err := LoadCfg(path)
+	if err != nil {
+		t.Fatalf("LoadCfg: %v", err)
+	}
+	if !cfg.RemoveSection("ACME") {
+		t.Fatal("RemoveSection must report the change")
+	}
+	if cfg.HasSection("acme") {
+		t.Error("the section survived the removal")
+	}
+	if err := cfg.Save(); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	text := string(data)
+	for _, needle := range []string{"[DEFAULT]", "[beta]", "[gamma]", "; beta goes here", "config_dir = projects/beta"} {
+		if !strings.Contains(text, needle) {
+			t.Errorf("saved file lost %q:\n%s", needle, text)
+		}
+	}
+	for _, needle := range []string{"[acme]", "admin@acme.example", "projects/acme"} {
+		if strings.Contains(text, needle) {
+			t.Errorf("saved file still contains %q:\n%s", needle, text)
+		}
+	}
+	if strings.Contains(text, "\n\n\n") {
+		t.Errorf("the removal left a double blank line:\n%q", text)
+	}
+}
+
+func TestCfgRemoveSectionEdges(t *testing.T) {
+	first := "[one]\nk = 1\n\n[two]\nk = 2\n"
+	path := filepath.Join(t.TempDir(), "gam.cfg")
+	if err := os.WriteFile(path, []byte(first), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	cfg, err := LoadCfg(path)
+	if err != nil {
+		t.Fatalf("LoadCfg: %v", err)
+	}
+	if !cfg.RemoveSection("one") {
+		t.Fatal("the first section must be removable")
+	}
+	if got := cfg.String(); got != "[two]\nk = 2\n" {
+		t.Errorf("String() = %q", got)
+	}
+	if cfg.RemoveSection("one") {
+		t.Error("removing a missing section must not report a change")
+	}
+	if cfg.RemoveSection("") {
+		t.Error("removing an empty name must not report a change")
+	}
+	if !cfg.RemoveSection("two") {
+		t.Fatal("the last section must be removable")
+	}
+	if got := cfg.String(); got != "" {
+		t.Errorf("String() = %q, want an empty document", got)
+	}
+}
+
 func TestSplitAssignmentHandlesComments(t *testing.T) {
 	if _, _, ok := splitAssignment("; config_dir = /x"); ok {
 		t.Error("a comment must not be read as an assignment")

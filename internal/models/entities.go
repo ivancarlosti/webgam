@@ -31,12 +31,16 @@ type Project struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
-// Run is one GAM invocation kept for the history page and for the API.
+// Run is one GAM invocation kept for the history page and for the API. A run
+// with StepsJSON is a preprogrammed action: an ordered list of invocations run
+// one after the other in a single process slot.
 type Run struct {
 	ID          uint       `gorm:"primaryKey" json:"id"`
 	ProjectSlug string     `gorm:"size:32;index" json:"project_slug"`
 	Command     string     `gorm:"type:text" json:"command"`
 	ArgvJSON    string     `gorm:"type:text" json:"-"`
+	Action      string     `gorm:"size:64" json:"action"`
+	StepsJSON   string     `gorm:"type:text" json:"-"`
 	Status      RunStatus  `gorm:"size:16;index" json:"status"`
 	ExitCode    *int       `json:"exit_code"`
 	Stdout      string     `gorm:"type:mediumtext" json:"stdout"`
@@ -51,6 +55,36 @@ type Run struct {
 	FinishedAt  *time.Time `json:"finished_at"`
 	DurationMS  int64      `json:"duration_ms"`
 	CreatedAt   time.Time  `json:"created_at"`
+}
+
+// RunStepRecord is one step of a stored multi-step run, kept short enough for
+// the history page: the title, the argv and the argv rendered for display.
+type RunStepRecord struct {
+	Title   string   `json:"title,omitempty"`
+	Argv    []string `json:"argv"`
+	Command string   `json:"command"`
+}
+
+// SetSteps stores the rendered steps of a multi-step run.
+func (r *Run) SetSteps(steps []RunStepRecord) {
+	encoded, err := json.Marshal(steps)
+	if err != nil {
+		r.StepsJSON = "[]"
+		return
+	}
+	r.StepsJSON = string(encoded)
+}
+
+// Steps decodes the stored steps. A single-command run has none.
+func (r *Run) Steps() []RunStepRecord {
+	if r.StepsJSON == "" {
+		return nil
+	}
+	var steps []RunStepRecord
+	if err := json.Unmarshal([]byte(r.StepsJSON), &steps); err != nil {
+		return nil
+	}
+	return steps
 }
 
 // SetArgv stores the argument vector and the human readable command.

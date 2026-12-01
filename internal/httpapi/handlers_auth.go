@@ -128,7 +128,7 @@ func (s *Server) loginAccount(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	s.setCookie(c, services.SessionCookie, value, int(s.auth.SessionTTL().Seconds()), true)
+	s.setSessionCookie(c, services.SessionCookie, value, int(s.auth.SessionTTL().Seconds()))
 	s.audit.Record(c.Request.Context(), services.AuditEntry{
 		Operator: signed.DisplayName(), ClientIP: ip, Action: services.ActionLogin, Detail: "account",
 	})
