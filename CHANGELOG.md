@@ -1,3 +1,22 @@
+# [2.0.0](https://github.com/ivancarlosti/webgam/compare/v1.1.2...v2.0.0) (2026-12-01)
+
+
+* feat(tokens)!: allow several labelled API tokens ([35d8de0](https://github.com/ivancarlosti/webgam/commit/35d8de0b674ef7595e2d9bfc5d0233fda2d5d70b))
+
+
+### Features
+
+* add project deletion and preprogrammed GAM actions ([c1dd6e8](https://github.com/ivancarlosti/webgam/commit/c1dd6e8f60df170fa3d8cb1bc15c03210a96efb0))
+
+
+### BREAKING CHANGES
+
+* `/api/token`, `/api/token/rotate` and `/api/token/network` are
+replaced by `/api/tokens` and `/api/tokens/:id`, and `API_IP_ALLOWLIST` no
+longer exists. Existing token secrets keep working; a deployment that relied on
+the global filter must set a per-token CIDR list (an empty list still accepts
+any address).
+
 ## [1.1.2](https://github.com/ivancarlosti/webgam/compare/v1.1.1...v1.1.2) (2026-12-01)
 
 ## [1.1.1](https://github.com/ivancarlosti/webgam/compare/v1.1.0...v1.1.1) (2026-12-01)
