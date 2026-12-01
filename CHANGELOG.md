@@ -1,3 +1,10 @@
+## [2.0.1](https://github.com/ivancarlosti/webgam/compare/v2.0.0...v2.0.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **tokens:** persist the allow-list and list revoked tokens ([d2a8b51](https://github.com/ivancarlosti/webgam/commit/d2a8b513fde51b5699a212d04b8acbe88d0c015a))
+
 # [2.0.0](https://github.com/ivancarlosti/webgam/compare/v1.1.2...v2.0.0) (2026-12-01)
 
 
