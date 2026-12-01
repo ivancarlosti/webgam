@@ -28,10 +28,10 @@ python3 -m py_compile scripts/gamfetch.py scripts/gamfetch_lib.py
 | Package | What is covered |
 | --- | --- |
 | `internal/gam` | `Split`/`Join` quoting round-trips, the command guard (token limits, `select`, `config save`, strict mode), `RequiresRaw`, `gam.cfg` read/patch/remove/write preserving comments, slug rules. |
-| `internal/services` | The action catalogue (unique ids, known placeholders, a capture is read before it is used, every step passes the guard, read-only recipes work in strict mode), parameter validation and placeholder rendering, the captured-value substitution, the per-step transcript buffers, and the folder-purge guard that refuses the mount layout. |
+| `internal/services` | The action catalogue (unique ids, known placeholders, a capture is read before it is used, every step passes the guard, read-only recipes work in strict mode), parameter validation and placeholder rendering, the captured-value substitution, the per-step transcript buffers, the folder-purge guard that refuses the mount layout, and the token helpers (label parsing and rendering, name derivation, CIDR parsing and error messages). |
 | `internal/config` | Validation of the whole environment: missing `ENCRYPTION_KEY`, placeholder passwords, bad locale/theme, bad CIDR lists, `AUTH_METHOD` requirements. |
 | `internal/httpapi` | `safeRedirect` (open-redirect attempts), `bearerSecret` (`Authorization` vs `X-API-Token`), query parsing. |
-| `internal/netutil` | The IP/CIDR set used by `API_IP_ALLOWLIST`, `TRUSTED_PROXIES` and the token's `allowed_cidrs`. |
+| `internal/netutil` | The IP/CIDR set behind `TRUSTED_PROXIES` and the token's `allowed_cidrs`. |
 
 The database-backed paths (project delete, run persistence) are **not** unit
 tested: they need MySQL, and the suite deliberately runs without one. They are
@@ -113,11 +113,12 @@ ID=$(curl -s -b jar -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json'
       -d '{"project":"demo","command":"print users"}' $BASE/api/runs | jq -r .id)
 curl -sN -b jar "$BASE/api/runs/$ID/stream?since=0"
 
-# token lifecycle
+# token lifecycle: create two labelled tokens, rotate one, revoke the other
 curl -s -b jar -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
-     -d '{"name":"ci"}' $BASE/api/token | jq '{secret}'
-curl -s -b jar -X POST -H "X-CSRF-Token: $CSRF" $BASE/api/token/rotate | jq
-curl -s -b jar -X DELETE -H "X-CSRF-Token: $CSRF" $BASE/api/token
+     -d '{"name":"ci","labels":["ci","build"]}' $BASE/api/tokens | jq '{id, secret}'
+curl -s -b jar $BASE/api/tokens | jq '.items[] | {id, name, labels, active}'
+curl -s -b jar -X POST -H "X-CSRF-Token: $CSRF" $BASE/api/tokens/1/rotate | jq '{secret}'
+curl -s -b jar -X DELETE -H "X-CSRF-Token: $CSRF" $BASE/api/tokens/2
 TOKEN=wg_…; curl -s -H "Authorization: Bearer $TOKEN" $BASE/api/v1/projects
 
 # preprogrammed actions: list, then run a read-only one and follow it

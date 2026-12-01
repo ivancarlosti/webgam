@@ -75,7 +75,6 @@ func fromEnv() (*Config, []string) {
 			AllowRawCommands:  r.boolean("GAM_ALLOW_RAW_COMMANDS", true),
 			RetentionDays:     r.integer("GAM_RETENTION_DAYS", 30, 0, 3650),
 		},
-		API: API{IPAllowlist: r.prefixes("API_IP_ALLOWLIST")},
 	}
 	return cfg, r.problems
 }

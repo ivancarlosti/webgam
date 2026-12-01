@@ -65,9 +65,11 @@ stored run reads like the console did.
 
 ### `api_tokens`
 
-`name`, `prefix` (display), `hash` (sha256, unique), `allowed_cidrs` (newline or
-comma separated), `created_by`, `created_at`, `rotated_at`, `last_used_at`,
-`last_used_ip`, `revoked_at`. The secret itself is never stored.
+`id`, `name` (unique), `labels` (JSON array of lowercase tags), `prefix`
+(display), `hash` (sha256, unique), `allowed_cidrs` (newline or comma
+separated), `created_by`, `created_at`, `rotated_at`, `last_used_at`,
+`last_used_ip`, `revoked_at`. The secret itself is never stored; a revoked row
+stays and is excluded from authentication.
 
 ### `settings`
 

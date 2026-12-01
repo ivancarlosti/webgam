@@ -43,6 +43,7 @@ export interface Dashboard {
   runs_24h: number
   failed_24h: number
   token_active: boolean
+  active_tokens: number
   auth_mode: string
   gam_available: boolean
   gam_version: string
@@ -186,6 +187,7 @@ export interface StartRunInput {
 export interface TokenView {
   id: number
   name: string
+  labels: string[]
   prefix: string
   allowed_cidrs: string[] | null
   has_allowlist: boolean
@@ -194,14 +196,24 @@ export interface TokenView {
   rotated_at: string | null
   last_used_at: string | null
   last_used_ip: string
+  revoked_at: string | null
   active: boolean
 }
 
-export interface TokenState {
-  token: TokenView
-  has_token: boolean
-  global_allowlist: string[] | null
+export interface TokenList {
+  items: TokenView[]
+  total: number
 }
+
+// Every field is optional: the server derives the name from the prefix and
+// treats a missing allow-list as "any address".
+export interface CreateTokenInput {
+  name?: string
+  labels?: string[]
+  allowed_cidrs?: string[]
+}
+
+export type UpdateTokenInput = CreateTokenInput
 
 export interface TokenSecret {
   token: TokenView
@@ -346,12 +358,12 @@ export const api = {
   settings: () => request<SettingsPayload>('GET', '/api/settings'),
   saveSettings: (values: SettingsValues) => request<SettingsPayload>('PUT', '/api/settings', values),
 
-  token: () => request<TokenState>('GET', '/api/token'),
-  createToken: (name: string) => request<TokenSecret>('POST', '/api/token', { name }),
-  rotateToken: () => request<TokenSecret>('POST', '/api/token/rotate'),
-  revokeToken: () => request<void>('DELETE', '/api/token'),
-  saveTokenNetwork: (allowed_cidrs: string[]) =>
-    request<TokenView>('PUT', '/api/token/network', { allowed_cidrs }),
+  token: () => request<TokenList>('GET', '/api/tokens'),
+  createToken: (input: CreateTokenInput = {}) => request<TokenSecret>('POST', '/api/tokens', input),
+  updateToken: (id: number, input: UpdateTokenInput) =>
+    request<TokenView>('PATCH', `/api/tokens/${id}`, input),
+  rotateToken: (id: number) => request<TokenSecret>('POST', `/api/tokens/${id}/rotate`),
+  revokeToken: (id: number) => request<void>('DELETE', `/api/tokens/${id}`),
 
   audit: (params: { action?: string; project?: string; limit?: number; offset?: number } = {}) =>
     request<Paged<AuditEntry>>('GET', `/api/audit${query(params)}`),

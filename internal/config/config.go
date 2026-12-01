@@ -47,7 +47,6 @@ type Config struct {
 	Keycloak   Keycloak
 	Database   Database
 	GAM        GAM
-	API        API
 }
 
 // Account is the single local operator.
@@ -132,12 +131,6 @@ type GAM struct {
 	AllowRawCommands bool
 	// RetentionDays prunes finished runs and audit entries; 0 disables pruning.
 	RetentionDays int
-}
-
-// API holds the global request filters.
-type API struct {
-	// IPAllowlist restricts every token-authenticated call. Empty allows all.
-	IPAllowlist netutil.Set
 }
 
 // AllowedLocale reports whether the configured default locale is supported.

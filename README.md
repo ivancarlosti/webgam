@@ -76,9 +76,9 @@ reachable with the configured `DB_*` values.
 webgam runs GAM as a Workspace super-admin. Treat the `gam/` folder, the
 database and the API token as bearer secrets: `client_secrets.json`,
 `oauth2service.json` and `oauth2.txt` grant full control of the domain. Always
-terminate TLS in front of the container, keep `API_IP_ALLOWLIST` and the
-per-token CIDR list tight, and read [docs/security.md](docs/security.md) before
-the first production start.
+terminate TLS in front of the container, keep each token's CIDR list tight
+(IPv4 and IPv6), and read [docs/security.md](docs/security.md) before the first
+production start.
 
 ## License
 

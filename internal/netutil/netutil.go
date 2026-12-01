@@ -1,7 +1,7 @@
-// Package netutil parses and matches the IPv4/IPv6 ranges used by the API
-// allow-lists. Addresses are normalised with Unmap so a caller that reaches the
-// server through a dual-stack socket as ::ffff:203.0.113.7 still matches an
-// IPv4 rule such as 203.0.113.0/24.
+// Package netutil parses and matches the IPv4/IPv6 ranges used by the per-token
+// API allow-lists and by TRUSTED_PROXIES. Addresses are normalised with Unmap so
+// a caller that reaches the server through a dual-stack socket as
+// ::ffff:203.0.113.7 still matches an IPv4 rule such as 203.0.113.0/24.
 package netutil
 
 import (

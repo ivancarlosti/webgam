@@ -5,8 +5,8 @@ Two surfaces, one implementation:
 - **Console API** — `/api/...`, authenticated by the session cookie plus
   `X-CSRF-Token`, used by the embedded SPA.
 - **Token API** — `/api/v1/...`, authenticated by
-  `Authorization: Bearer wg_...` (or `X-API-Token`), filtered by
-  `API_IP_ALLOWLIST` and the token's own CIDR list.
+  `Authorization: Bearer wg_...` (or `X-API-Token`), filtered by the CIDR list of
+  that token (`203.0.113.0/24`, `2001:db8::/32`).
 
 Both speak JSON and never need a form post. Successful responses carry the
 payload itself; collections use a `{ "items": [...], "total": N }` envelope, and
@@ -44,7 +44,7 @@ the `webgam_csrf` cookie.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/stats` | Dashboard counters: `projects`, `enabled_projects`, `running`, `runs_24h`, `failed_24h`, `token_active`, `auth_mode`, `gam_available`, `gam_version`, `database_ok`. |
+| `GET` | `/api/stats` | Dashboard counters: `projects`, `enabled_projects`, `running`, `runs_24h`, `failed_24h`, `token_active`, `active_tokens`, `auth_mode`, `gam_available`, `gam_version`, `database_ok`. |
 | `GET` | `/api/gam` | GAM binary status: `available`, `path`, `version`, `checked_at`, `error`, `cached`. `?refresh=1` skips the ten-minute cache. |
 | `POST` | `/api/gam/refresh` | Force a fresh `gam version` probe. |
 | `GET` | `/api/projects` | Projects discovered in `gam.cfg` plus unmanaged/missing folders. |
@@ -65,11 +65,11 @@ the `webgam_csrf` cookie.
 | `GET` | `/api/runs/:id/stream` | Server-Sent Events. `?since=<sequence>` resumes. |
 | `GET` | `/api/settings` | `{"values":{...},"defaults":{...},"locales":[...],"themes":[...]}` |
 | `PUT` | `/api/settings` | The complete set of seven runtime settings in one body — a partial body fails validation (`invalid_request`), because the values that are sent replace the stored ones. Responds `{"values":{...},"defaults":{...}}`; the change is audited. |
-| `GET` | `/api/token` | Active token without the secret, plus `global_allowlist`. |
-| `POST` | `/api/token` | `{"name":"ci"}` — mints the singleton token. Responds `201 {"token":{...},"secret":"wg_..."}`: the only response that ever carries `secret`. |
-| `POST` | `/api/token/rotate` | New secret, same name and CIDRs. |
-| `DELETE` | `/api/token` | Revoke. |
-| `PUT` | `/api/token/network` | `{"allowed_cidrs":["10.0.0.0/8","2001:db8::/32"]}` |
+| `GET` | `/api/tokens` | Every token without its secret, oldest first: `{"items":[...],"total":N}`. A row is `id`, `name`, `labels`, `prefix`, `allowed_cidrs`, `has_allowlist`, `created_by`, `created_at`, `rotated_at`, `last_used_at`, `last_used_ip`, `revoked_at`, `active`. |
+| `POST` | `/api/tokens` | `{"name":"ci","labels":["ci","monitoring"],"allowed_cidrs":["10.0.0.0/8"]}` — every field is optional: an empty `name` defaults to the prefix, empty CIDRs accept any address. A name is unique. Answers `201 {"token":{...},"secret":"wg_..."}`, the only response that ever carries `secret`. |
+| `PATCH` | `/api/tokens/:id` | `{"name":"ci-2","labels":["ci"],"allowed_cidrs":[]}` — omitted fields are untouched and an empty `allowed_cidrs` clears the list. The secret keeps working. |
+| `POST` | `/api/tokens/:id/rotate` | New secret, same name, labels and CIDRs. Answers `{"token":{...},"secret":"wg_..."}`; a revoked token cannot be rotated. |
+| `DELETE` | `/api/tokens/:id` | Revoke: the row stays for the audit trail and the secret stops working immediately. Answers `204`. |
 | `GET` | `/api/audit` | Audit trail, newest first. `?action=&project=&limit=&offset=`; each row is `id`, `at`, `operator`, `client_ip`, `action`, `project`, `target`, `detail`. |
 
 ## Token API
@@ -210,7 +210,7 @@ curl -sN -H "Authorization: Bearer $TOKEN" $BASE/api/v1/runs/$ID/stream
 | `not_found` | 404 | Unknown resource, or an unknown API path (JSON, not the SPA shell). |
 | `invalid_request` | 400 / 409 | Malformed body, bad argv, bad locale/theme, unknown credential kind — or, with 409, a `gam.cfg` section that already exists. |
 | `gam_rejected` | 400 | The command guard refused the arguments (see [gam.md](gam.md#command-guard)). |
-| `token_exists` / `token_missing` | 409 / 404 | A token already exists, or there is none to rotate. |
+| `token_exists` / `token_missing` | 409 / 404 | A token with that name already exists, the id is unknown, or the token was revoked already. |
 | `gam_missing` | 503 | No executable GAM binary was found. |
 | `unavailable` | 503 | The database or the filesystem refused the operation. |
 | `internal_error` | 500 | Unexpected failure; the request id is in the log. |

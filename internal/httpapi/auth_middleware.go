@@ -6,7 +6,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/ivancarlosti/webgam/internal/models"
-	"github.com/ivancarlosti/webgam/internal/netutil"
 	"github.com/ivancarlosti/webgam/internal/services"
 )
 
@@ -53,8 +52,8 @@ func (s *Server) requireSession() gin.HandlerFunc {
 	}
 }
 
-// requireToken guards the automation API: a bearer secret plus the global and
-// per-token IP allow-lists.
+// requireToken guards the automation API: a bearer secret plus the allow-list
+// stored on that token.
 func (s *Server) requireToken() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		secret := bearerSecret(c)
@@ -63,12 +62,6 @@ func (s *Server) requireToken() gin.HandlerFunc {
 			return
 		}
 		ip := c.ClientIP()
-		addr, ok := netutil.ParseAddr(ip)
-		if !ok || !s.cfg.API.IPAllowlist.Allows(addr) {
-			s.fail(c, services.Forbidden(services.CodeIPNotAllowed,
-				"this address is not allowed to use the API"))
-			return
-		}
 		token, err := s.tokens.Authenticate(c.Request.Context(), secret, ip)
 		if err != nil {
 			s.fail(c, err)

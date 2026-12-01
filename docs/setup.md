@@ -124,9 +124,8 @@ curl -s -H "Authorization: Bearer $WEBGAM_TOKEN" \
   http://localhost:3000/api/v1/projects | jq .
 ```
 
-Restrict the token with a CIDR list (token → network) and/or set
-`API_IP_ALLOWLIST` for the whole API. See [authentication.md](authentication.md)
-and [api.md](api.md).
+Restrict each token with its own CIDR list (Tokens → edit), IPv4 or IPv6. See
+[authentication.md](authentication.md) and [api.md](api.md).
 
 ## Updating
 
@@ -161,4 +160,4 @@ specific GAM release, build the image with
 | Verify fails with an authorisation error | The credential file is wrong or expired: re-upload `oauth2.txt`, or re-run the OAuth flow. |
 | `the project folder is not ready; refresh the list first` | The folder disappeared or has no section; reload Projects. |
 | Runs stay queued | All `GAM_MAX_CONCURRENT_RUNS` slots are busy (one per project). Raise the limit or wait. |
-| `this address is not allowed to use the API` | The client IP is outside `API_IP_ALLOWLIST` or the token's CIDR list. |
+| `this address is not allowed to use the API` | The client IP is outside the token's CIDR list; an empty list accepts every address. |

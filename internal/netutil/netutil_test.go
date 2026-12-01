@@ -21,6 +21,16 @@ func TestParseAcceptsAddressesAndRanges(t *testing.T) {
 	}
 }
 
+func TestParseAcceptsBareIPv6Addresses(t *testing.T) {
+	set, err := ParseString("2001:db8::7")
+	if err != nil {
+		t.Fatalf("ParseString: %v", err)
+	}
+	if len(set) != 1 || set[0].String() != "2001:db8::7/128" {
+		t.Fatalf("a bare IPv6 address must become a single-host range, got %v", set)
+	}
+}
+
 func TestParseRejectsGarbage(t *testing.T) {
 	for _, input := range []string{"not-an-ip", "10.0.0.0/33", "2001:db8::/129", "::ffff:10.0.0.0/104"} {
 		if _, err := ParseString(input); err == nil {

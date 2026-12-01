@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { api, errorMessage, type TokenState, type TokenView } from '@/lib/api'
+import { api, errorMessage, type TokenView } from '@/lib/api'
 import { formatDate } from '@/lib/format'
 import { usePrefsStore } from '@/stores/prefs'
 import { useToastsStore } from '@/stores/toasts'
@@ -11,27 +11,30 @@ const { t } = useI18n()
 const prefs = usePrefsStore()
 const toasts = useToastsStore()
 
-const state = ref<TokenState | null>(null)
-const token = ref<TokenView | null>(null)
+const tokens = ref<TokenView[]>([])
 const loading = ref(true)
 const busy = ref(false)
-const name = ref('')
-const cidrs = ref('')
 const secret = ref('')
 const copied = ref(false)
 
-const active = computed(() => !!state.value?.has_token && !!token.value?.active)
+// One panel creates and edits: editingID holds the token being edited and stays
+// null while a new one is being created.
+const formOpen = ref(false)
+const editingID = ref<number | null>(null)
+const form = ref({ name: '', labels: '', cidrs: '' })
 
-function apply(next: TokenState) {
-  state.value = next
-  token.value = next.token
-  cidrs.value = (next.token?.allowed_cidrs ?? []).join('\n')
+// listOf turns the text of a field into the list the API expects.
+function listOf(raw: string, separator: string): string[] {
+  return raw
+    .split(separator)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
 }
 
 async function load() {
   loading.value = true
   try {
-    apply(await api.token())
+    tokens.value = (await api.token()).items ?? []
   } catch (error) {
     toasts.error(errorMessage(error))
   } finally {
@@ -39,14 +42,44 @@ async function load() {
   }
 }
 
-async function create() {
+function openCreate() {
+  editingID.value = null
+  form.value = { name: '', labels: '', cidrs: '' }
+  formOpen.value = true
+}
+
+function openEdit(token: TokenView) {
+  editingID.value = token.id
+  form.value = {
+    name: token.name,
+    labels: (token.labels ?? []).join(', '),
+    cidrs: (token.allowed_cidrs ?? []).join('\n'),
+  }
+  formOpen.value = true
+}
+
+function closeForm() {
+  formOpen.value = false
+  editingID.value = null
+}
+
+async function submit() {
+  const target = editingID.value
   busy.value = true
+  const payload = {
+    name: form.value.name.trim(),
+    labels: listOf(form.value.labels, ','),
+    allowed_cidrs: listOf(form.value.cidrs, '\n'),
+  }
   try {
-    const created = await api.createToken(name.value.trim())
-    secret.value = created.secret
-    name.value = ''
+    if (target === null) {
+      secret.value = (await api.createToken(payload)).secret
+    } else {
+      await api.updateToken(target, payload)
+      toasts.ok(t('token.updated'))
+    }
+    closeForm()
     await load()
-    toasts.ok(t('token.secretTitle'))
   } catch (error) {
     toasts.error(errorMessage(error))
   } finally {
@@ -54,14 +87,13 @@ async function create() {
   }
 }
 
-async function rotate() {
-  if (!window.confirm(`${t('token.rotate')}?`)) {
+async function rotate(token: TokenView) {
+  if (!window.confirm(`${t('token.rotate')} — ${token.name}?`)) {
     return
   }
   busy.value = true
   try {
-    const created = await api.rotateToken()
-    secret.value = created.secret
+    secret.value = (await api.rotateToken(token.id)).secret
     await load()
   } catch (error) {
     toasts.error(errorMessage(error))
@@ -70,32 +102,18 @@ async function rotate() {
   }
 }
 
-async function revoke() {
-  if (!window.confirm(`${t('token.revoke')}?`)) {
+async function remove(token: TokenView) {
+  if (!window.confirm(`${t('token.deleteConfirm')}\n\n${token.name}`)) {
     return
   }
   busy.value = true
   try {
-    await api.revokeToken()
+    await api.revokeToken(token.id)
+    if (editingID.value === token.id) {
+      closeForm()
+    }
     await load()
-    toasts.ok(t('token.inactive'))
-  } catch (error) {
-    toasts.error(errorMessage(error))
-  } finally {
-    busy.value = false
-  }
-}
-
-async function saveNetwork() {
-  const list = cidrs.value
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-  busy.value = true
-  try {
-    token.value = await api.saveTokenNetwork(list)
-    cidrs.value = (token.value.allowed_cidrs ?? []).join('\n')
-    toasts.ok(t('projects.saved'))
+    toasts.ok(t('token.deleted'))
   } catch (error) {
     toasts.error(errorMessage(error))
   } finally {
@@ -125,83 +143,112 @@ onMounted(load)
     <header>
       <h2>{{ t('token.title') }}</h2>
       <div class="spacer"></div>
-      <span class="badge" :class="active ? 'ok' : ''">
-        {{ active ? t('token.active') : t('token.inactive') }}
-      </span>
-      <button v-if="token" class="ghost" type="button" :disabled="busy" @click="rotate">
-        {{ t('token.rotate') }}
-      </button>
-      <button v-if="token" class="danger" type="button" :disabled="busy" @click="revoke">
-        {{ t('token.revoke') }}
+      <span class="badge" :class="tokens.length ? 'ok' : ''">{{ tokens.length }}</span>
+      <button class="primary" type="button" :disabled="busy" @click="openCreate">
+        {{ t('token.add') }}
       </button>
     </header>
 
     <p class="muted small">{{ t('token.subtitle') }}</p>
 
     <p v-if="loading" class="muted">{{ t('common.loading') }}</p>
-
-    <template v-else>
-      <form v-if="!token" class="row" @submit.prevent="create">
-        <label class="field" style="flex: 1 1 220px">
-          {{ t('token.name') }}
-          <input v-model="name" :placeholder="t('token.title')" autocomplete="off" />
-        </label>
-        <button class="primary" type="submit" :disabled="busy">
-          {{ t('token.create') }}
-        </button>
-      </form>
-
-      <div v-else class="grid">
-        <div class="field">
-          {{ t('token.name') }}
-          <span>{{ token.name || '—' }}</span>
-        </div>
-        <div class="field">
-          {{ t('token.prefix') }}
-          <span class="mono">{{ token.prefix }}…</span>
-        </div>
-        <div class="field">
-          {{ t('token.created') }}
-          <span class="small">{{ formatDate(token.created_at, prefs.locale) }}</span>
-        </div>
-        <div class="field">
-          {{ t('token.rotated') }}
-          <span class="small">{{ formatDate(token.rotated_at, prefs.locale) }}</span>
-        </div>
-        <div class="field">
-          {{ t('token.lastUsed') }}
-          <span class="small">
-            {{ formatDate(token.last_used_at, prefs.locale) }}
-            <template v-if="token.last_used_ip">· {{ token.last_used_ip }}</template>
-          </span>
-        </div>
-        <div class="field">
-          {{ t('token.createdBy') }}
-          <span class="small">{{ token.created_by || '—' }}</span>
-        </div>
-      </div>
-    </template>
+    <p v-else-if="!tokens.length" class="empty">{{ t('token.empty') }}</p>
+    <div v-else class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>{{ t('token.name') }}</th>
+            <th>{{ t('token.labels') }}</th>
+            <th>{{ t('token.prefix') }}</th>
+            <th>{{ t('token.created') }}</th>
+            <th>{{ t('token.lastUsed') }}</th>
+            <th>{{ t('token.network') }}</th>
+            <th>{{ t('common.actions') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="token in tokens" :key="token.id">
+            <td>{{ token.name }}</td>
+            <td>
+              <div class="row" style="gap: 6px; flex-wrap: wrap">
+                <span v-for="label in token.labels" :key="label" class="badge">{{ label }}</span>
+                <span v-if="!token.labels?.length" class="muted small">{{ t('token.noLabels') }}</span>
+              </div>
+            </td>
+            <td class="mono small">{{ token.prefix }}…</td>
+            <td class="small muted">
+              {{ formatDate(token.created_at, prefs.locale) }}
+              <template v-if="token.created_by">
+                <br />{{ token.created_by }}
+              </template>
+            </td>
+            <td class="small muted">
+              {{ formatDate(token.last_used_at, prefs.locale) }}
+              <template v-if="token.last_used_ip">
+                <br /><span class="mono">{{ token.last_used_ip }}</span>
+              </template>
+            </td>
+            <td class="small mono">
+              {{
+                token.allowed_cidrs?.length
+                  ? token.allowed_cidrs.join(' · ')
+                  : t('token.anyAddress')
+              }}
+            </td>
+            <td>
+              <div class="row" style="gap: 6px">
+                <button class="small" type="button" :disabled="busy" @click="openEdit(token)">
+                  {{ t('common.edit') }}
+                </button>
+                <button class="small ghost" type="button" :disabled="busy" @click="rotate(token)">
+                  {{ t('token.rotate') }}
+                </button>
+                <button class="small danger" type="button" :disabled="busy" @click="remove(token)">
+                  {{ t('common.delete') }}
+                </button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 
-  <section v-if="token" class="card">
+  <section v-if="formOpen" class="card">
     <header>
-      <h2>{{ t('token.network') }}</h2>
+      <h2>{{ editingID === null ? t('token.addTitle') : t('token.editTitle') }}</h2>
       <div class="spacer"></div>
-      <button type="button" :disabled="busy" @click="saveNetwork">{{ t('common.save') }}</button>
+      <button type="button" :disabled="busy" @click="closeForm">{{ t('common.cancel') }}</button>
+      <button class="primary" type="button" :disabled="busy" @click="submit">
+        {{ editingID === null ? t('token.create') : t('common.save') }}
+      </button>
     </header>
+
+    <div class="grid">
+      <label class="field">
+        {{ t('token.name') }}
+        <input v-model="form.name" autocomplete="off" :placeholder="t('token.namePlaceholder')" />
+      </label>
+      <label class="field">
+        {{ t('token.labels') }}
+        <input
+          v-model="form.labels"
+          autocomplete="off"
+          :placeholder="t('token.labelsPlaceholder')"
+        />
+      </label>
+    </div>
 
     <label class="field">
       {{ t('token.cidrs') }}
-      <textarea v-model="cidrs" class="mono" spellcheck="false" placeholder="203.0.113.0/24"></textarea>
+      <textarea
+        v-model="form.cidrs"
+        class="mono"
+        spellcheck="false"
+        placeholder="203.0.113.0/24&#10;2001:db8::/32"
+      ></textarea>
     </label>
     <p class="muted small">{{ t('token.cidrsHint') }}</p>
-
-    <template v-if="state?.global_allowlist?.length">
-      <p class="field">
-        {{ t('token.globalAllowlist') }}
-        <span class="mono small">{{ state.global_allowlist.join(' · ') }}</span>
-      </p>
-    </template>
   </section>
 
   <div v-if="secret" class="modal" role="dialog" aria-modal="true">

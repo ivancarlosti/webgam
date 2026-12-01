@@ -138,23 +138,32 @@ cross-site request cannot borrow a browser session.
 
 ## API tokens
 
-One active token per instance, minted in the UI (Token) or with
-`POST /api/token`.
+Any number of tokens, minted in the UI (Tokens) or with `POST /api/tokens`. A
+token is a name plus optional labels, so a deployment can hand one token to CI,
+one to monitoring and one to a script, and retire them independently.
 
 - Format: `wg_` followed by 32 random bytes in URL-safe base64. Only the
   SHA-256 hash is stored, so a lost secret cannot be recovered — rotate it.
 - The first eight characters of the random part are kept in clear as a display
   identifier (`wg_AbCdEfGh…`), which is what the token table shows.
-- `POST /api/token/rotate` replaces the secret, keeping the name, the CIDR list
-  and the creation metadata; the old secret stops working immediately.
-- `DELETE /api/token` revokes it for good and answers `204`. Until a new token
-  is created, rotate and network calls answer `404 token_missing`,
-  `GET /api/token` reports `has_token: false` with a zero-valued token view, and
-  `/api/v1` calls made with the revoked secret are refused with
-  `401 unauthorized`.
-- `PUT /api/token/network` sets the per-token CIDR list. Together with
-  `API_IP_ALLOWLIST` it is enforced on every `/api/v1` call, before the secret
+- `labels` are free-form tags (`["ci","monitoring"]`); they are stored lowercased
+  and deduplicated, at most 10 of them, 32 characters each. They are the axis
+  the audit trail and the console group by — they grant nothing.
+- A name is unique and is what the audit log shows as the operator
+  (`api:<name>`). Leaving it empty on creation derives it from the prefix.
+- `POST /api/tokens/:id/rotate` replaces the secret, keeping the name, the
+  labels, the CIDR list and the creation metadata; the old secret stops working
+  immediately. A revoked token cannot be rotated: create a new one.
+- `DELETE /api/tokens/:id` revokes it for good and answers `204`. The row stays
+  with `revoked_at` set for the audit trail, `GET /api/tokens` still lists it
+  with `active: false`, and `/api/v1` calls made with the revoked secret are
+  refused with `401 unauthorized`. Deleting again answers `404 token_missing`.
+- `PATCH /api/tokens/:id` edits the name, the labels and the CIDR list without
+  touching the secret. An empty `allowed_cidrs` clears the list.
+- The per-token CIDR list is enforced on every `/api/v1` call, before the secret
   is even compared: `ip_not_allowed` (403) never reveals whether a token exists.
+  IPv4 and IPv6 are accepted (`203.0.113.0/24`, `2001:db8::/32`, `::1`); an empty
+  list accepts every address.
 - Every successful call updates `last_used_at` and `last_used_ip`.
 
 Send the secret as `Authorization: Bearer wg_...`; `X-API-Token: wg_...` is
@@ -165,6 +174,6 @@ run history and in the audit log as `api:<token name>`.
 
 `audit_logs` records `login`, `login_failed`, `logout`, `project.sync`,
 `project.update`, `project.credentials`, `project.verify`, `run.start`,
-`run.cancel`, `token.create`, `token.rotate`, `token.revoke`, `token.network`
+`run.cancel`, `token.create`, `token.update`, `token.rotate`, `token.revoke`
 and `settings.update`, each with the operator, the client IP and the target.
 Entries older than `GAM_RETENTION_DAYS` are pruned hourly.

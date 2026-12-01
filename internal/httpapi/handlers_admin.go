@@ -1,7 +1,10 @@
 package httpapi
 
 import (
+	"errors"
+	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -62,34 +65,45 @@ func (s *Server) putSettings(c *gin.Context) {
 	s.ok(c, gin.H{"values": values, "defaults": s.settings.Defaults()})
 }
 
-// getToken returns the active token, without its secret.
-func (s *Server) getToken(c *gin.Context) {
-	token, err := s.tokens.Active(c.Request.Context())
+// listTokens returns every active token, never its secret.
+func (s *Server) listTokens(c *gin.Context) {
+	rows, err := s.tokens.List(c.Request.Context())
 	if err != nil {
 		s.fail(c, err)
 		return
 	}
-	s.ok(c, gin.H{
-		"token":            s.tokens.View(token),
-		"has_token":        token != nil,
-		"global_allowlist": s.cfg.API.IPAllowlist.Strings(),
-	})
+	items := make([]services.TokenView, 0, len(rows))
+	for i := range rows {
+		items = append(items, s.tokens.View(&rows[i]))
+	}
+	s.ok(c, gin.H{"items": items, "total": len(items)})
 }
 
-// tokenResponse carries the one and only copy of a freshly minted secret.
+// tokenResponse carries the only copy of a freshly minted secret.
 type tokenResponse struct {
 	Token  services.TokenView `json:"token"`
 	Secret string             `json:"secret"`
 }
 
-// createToken mints the singleton token.
-func (s *Server) createToken(c *gin.Context) {
-	var body struct {
-		Name string `json:"name"`
+// tokenID reads the :id parameter.
+func tokenID(c *gin.Context) (uint, error) {
+	value, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	if err != nil || value == 0 {
+		return 0, services.BadRequest(services.CodeInvalidRequest, "invalid token id")
 	}
-	_ = c.ShouldBindJSON(&body)
+	return uint(value), nil
+}
+
+// createToken mints a new token. The body is optional: without one the name is
+// derived from the prefix and the token accepts every address.
+func (s *Server) createToken(c *gin.Context) {
+	var body services.CreateTokenInput
+	if err := c.ShouldBindJSON(&body); err != nil && !errors.Is(err, io.EOF) {
+		s.fail(c, services.BadRequest(services.CodeInvalidRequest, "cannot read the request body"))
+		return
+	}
 	actor := currentActor(c)
-	token, secret, err := s.tokens.Create(c.Request.Context(), actor.operator, actor.clientIP, body.Name)
+	token, secret, err := s.tokens.Create(c.Request.Context(), actor.operator, actor.clientIP, body)
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -97,10 +111,36 @@ func (s *Server) createToken(c *gin.Context) {
 	s.created(c, tokenResponse{Token: s.tokens.View(token), Secret: secret})
 }
 
-// rotateToken replaces the secret, keeping the name and the allow-list.
-func (s *Server) rotateToken(c *gin.Context) {
+// updateToken edits the name, the labels and the allow-list of one token.
+func (s *Server) updateToken(c *gin.Context) {
+	id, err := tokenID(c)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	var body services.UpdateTokenInput
+	if err := c.ShouldBindJSON(&body); err != nil {
+		s.fail(c, services.BadRequest(services.CodeInvalidRequest, "cannot read the request body"))
+		return
+	}
 	actor := currentActor(c)
-	token, secret, err := s.tokens.Rotate(c.Request.Context(), actor.operator, actor.clientIP)
+	token, err := s.tokens.Update(c.Request.Context(), actor.operator, actor.clientIP, id, body)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	s.ok(c, s.tokens.View(token))
+}
+
+// rotateToken replaces the secret, keeping the name, labels and allow-list.
+func (s *Server) rotateToken(c *gin.Context) {
+	id, err := tokenID(c)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	actor := currentActor(c)
+	token, secret, err := s.tokens.Rotate(c.Request.Context(), actor.operator, actor.clientIP, id)
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -108,32 +148,19 @@ func (s *Server) rotateToken(c *gin.Context) {
 	s.ok(c, tokenResponse{Token: s.tokens.View(token), Secret: secret})
 }
 
-// deleteToken revokes the active token for good.
+// deleteToken revokes one token for good.
 func (s *Server) deleteToken(c *gin.Context) {
-	actor := currentActor(c)
-	if err := s.tokens.Revoke(c.Request.Context(), actor.operator, actor.clientIP); err != nil {
-		s.fail(c, err)
-		return
-	}
-	s.noContent(c)
-}
-
-// putTokenNetwork replaces the per-token IP allow-list.
-func (s *Server) putTokenNetwork(c *gin.Context) {
-	var body struct {
-		AllowedCIDRs []string `json:"allowed_cidrs"`
-	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		s.fail(c, services.BadRequest(services.CodeInvalidRequest, "cannot read the request body"))
-		return
-	}
-	actor := currentActor(c)
-	token, err := s.tokens.SetNetwork(c.Request.Context(), actor.operator, actor.clientIP, body.AllowedCIDRs)
+	id, err := tokenID(c)
 	if err != nil {
 		s.fail(c, err)
 		return
 	}
-	s.ok(c, s.tokens.View(token))
+	actor := currentActor(c)
+	if err := s.tokens.Revoke(c.Request.Context(), actor.operator, actor.clientIP, id); err != nil {
+		s.fail(c, err)
+		return
+	}
+	s.noContent(c)
 }
 
 // listAudit returns the audit trail, newest first.

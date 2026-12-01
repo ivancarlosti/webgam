@@ -72,12 +72,6 @@ Keycloak has no counterpart in the console UI: the realm is part of
 | `GAM_RETENTION_DAYS` | `30` | Finished runs and audit entries older than this are pruned hourly; `0` keeps everything. |
 | `WEBGAM_CHOWN_DATA` | `true` | Image only: hand `GAM_CONFIG_DIR` to UID 10001 on start, then drop privileges. Set `false` when the folder is already owned by 10001. |
 
-## API
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `API_IP_ALLOWLIST` | empty | CIDR list allowed to call `/api/v1`. Empty allows every address; the per-token list still applies. |
-
 ## Runtime settings
 
 Seven of the values above can be changed from Settings without a restart:

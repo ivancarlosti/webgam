@@ -109,12 +109,17 @@ func (r *Run) Argv() []string {
 	return argv
 }
 
-// APIToken authorises machine callers. Exactly one token is active at a time:
-// the secret is shown once, only its SHA-256 hash is stored, and rotating it
-// replaces the hash so the previous secret stops working immediately.
+// APIToken authorises machine callers. Several tokens can be active at once,
+// each with its own name, labels and CIDR allow-list, so one automation can be
+// rotated or revoked without touching the others. The secret is shown once,
+// only its SHA-256 hash is stored, and rotating a token replaces the hash so the
+// previous secret stops working immediately.
 type APIToken struct {
-	ID     uint   `gorm:"primaryKey" json:"id"`
-	Name   string `gorm:"size:191;not null" json:"name"`
+	ID   uint   `gorm:"primaryKey" json:"id"`
+	Name string `gorm:"size:191;not null" json:"name"`
+	// Labels is the comma separated list of tags shown in the console and copied
+	// into the audit trail (empty when the token carries none).
+	Labels string `gorm:"size:255" json:"labels"`
 	Prefix string `gorm:"size:32;index" json:"prefix"`
 	Hash   string `gorm:"size:64;uniqueIndex;not null" json:"-"`
 	// AllowedCIDRs is a comma or newline separated list of IPv4/IPv6 ranges.
@@ -131,6 +136,35 @@ type APIToken struct {
 // Active reports whether the token can still be used.
 func (t *APIToken) Active() bool {
 	return t != nil && t.RevokedAt == nil
+}
+
+// LabelList splits the stored labels, never returning nil: the JSON shape of a
+// token without labels is an empty list.
+func (t *APIToken) LabelList() []string {
+	if t == nil {
+		return []string{}
+	}
+	return splitList(t.Labels)
+}
+
+// SetLabels stores the labels in their canonical comma separated form.
+func (t *APIToken) SetLabels(labels []string) {
+	t.Labels = strings.Join(labels, ",")
+}
+
+// splitList breaks a comma separated column into its non-empty entries.
+func splitList(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return []string{}
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 // AuditLog is the immutable record of every state-changing action.

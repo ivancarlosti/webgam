@@ -74,20 +74,27 @@ identity is established.
   without removing any capability from an attacker who can already run script
   in the page.
 
-## API token
+## API tokens
 
-One token at a time, minted in the console:
+Several tokens, minted in the console:
 
 - `wg_` + 32 random bytes, base64url. Shown once, then only `sha256(secret)` is
   stored; lookups compare digests with `hmac.Equal`.
 - The console shows only the first characters as `prefix`.
 - Accepted as `Authorization: Bearer wg_...` or `X-API-Token`.
-- Two allow-lists apply: `API_IP_ALLOWLIST` (deployment-wide) and the token's
-  own `allowed_cidrs`. Both are CIDR lists, IPv4 and IPv6; empty means "any".
-  A request is rejected with `403 ip_not_allowed` if either list refuses it.
+- Each token carries a unique name and free-form `labels`. The name is the
+  operator in the audit trail (`api:<name>`); labels are only display and
+  grouping metadata, so a leaked token can be traced to the system that held it
+  and revoked without disturbing the others.
+- One token per consumer is the point: a CI runner, a monitoring probe and a
+  script never share a secret, and revoking one leaves the rest working.
+- Two allow-lists apply: the token's own `allowed_cidrs`, plus `TRUSTED_PROXIES`
+  deciding which address that is. Both are CIDR lists, IPv4 and IPv6; empty means
+  "any". A request is rejected with `403 ip_not_allowed` when the list refuses
+  the caller.
 - Rotation replaces the hash in place, so the previous secret dies immediately
   and the CIDR list survives. Revoking sets `revoked_at`; the row stays for the
-  audit trail.
+  audit trail and is excluded from authentication.
 - `last_used_at` / `last_used_ip` are updated on use, so an unexpected caller is
   visible in the console.
 
@@ -169,7 +176,7 @@ rejected. Uploads are limited to 1 MiB and written with `0600`.
 Every mutation is recorded in `audit_logs` with operator, client IP, action,
 project, target and detail: `login`, `logout`, `login_failed`, `project.sync`,
 `project.update`, `project.credentials`, `project.verify`, `run.start`,
-`run.cancel`, `token.create`, `token.rotate`, `token.revoke`, `token.network`,
+`run.cancel`, `token.create`, `token.update`, `token.rotate`, `token.revoke`,
 `settings.update`. The table is append-only; retention pruning is the only
 delete.
 

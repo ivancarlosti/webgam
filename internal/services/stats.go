@@ -16,6 +16,7 @@ type Dashboard struct {
 	Runs24h      int64  `json:"runs_24h"`
 	Failed24h    int64  `json:"failed_24h"`
 	TokenActive  bool   `json:"token_active"`
+	ActiveTokens int64  `json:"active_tokens"`
 	AuthMode     string `json:"auth_mode"`
 	GAMAvailable bool   `json:"gam_available"`
 	GAMVersion   string `json:"gam_version"`
@@ -67,11 +68,12 @@ func (s *Stats) Dashboard(ctx context.Context) (Dashboard, error) {
 		return Dashboard{}, As(err)
 	}
 
-	active, err := s.tokens.Active(ctx)
+	active, err := s.tokens.Count(ctx)
 	if err != nil {
 		return Dashboard{}, err
 	}
-	out.TokenActive = active != nil
+	out.ActiveTokens = active
+	out.TokenActive = active > 0
 
 	info := s.gam.Info(ctx, false)
 	out.GAMAvailable = info.Available

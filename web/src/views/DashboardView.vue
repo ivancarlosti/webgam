@@ -102,7 +102,11 @@ onMounted(load)
         <p class="small">
           {{ t('dashboard.token') }}:
           <span class="badge" :class="stats?.token_active ? 'ok' : ''">
-            {{ stats?.token_active ? t('dashboard.active') : t('dashboard.missing') }}
+            {{
+              stats?.token_active
+                ? `${stats?.active_tokens} · ${t('dashboard.active')}`
+                : t('dashboard.missing')
+            }}
           </span>
         </p>
         <p class="small">{{ t('dashboard.auth') }}: <span class="mono">{{ stats?.auth_mode }}</span></p>
