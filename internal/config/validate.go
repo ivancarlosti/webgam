@@ -116,6 +116,16 @@ func (c *Config) validate(inherited []string) error {
 	if c.GAM.Bin != "" && !filepath.IsAbs(c.GAM.Bin) {
 		add("GAM_BIN: must be an absolute path when set (got %q)", c.GAM.Bin)
 	}
+	if c.GAM.RunTimeoutMax < c.GAM.Timeout {
+		add("GAM_RUN_TIMEOUT_MAX: must be at least GAM_TIMEOUT_SECONDS (%s)", c.GAM.Timeout)
+	}
+	if c.GAM.RunOutputMaxBytes < 0 {
+		add("GAM_RUN_OUTPUT_MAX_BYTES: must not be negative (got %d)", c.GAM.RunOutputMaxBytes)
+	}
+	if c.GAM.ProjectMaxConcurrentRuns > c.GAM.MaxConcurrentRuns && c.GAM.MaxConcurrentRuns > 0 {
+		add("GAM_PROJECT_MAX_CONCURRENT_RUNS: must not exceed GAM_MAX_CONCURRENT_RUNS (%d)",
+			c.GAM.MaxConcurrentRuns)
+	}
 
 	if len(problems) == 0 {
 		return nil

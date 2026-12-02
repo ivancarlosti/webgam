@@ -17,6 +17,10 @@ type startRunRequest struct {
 	Command     string   `json:"command"`
 	Argv        []string `json:"argv"`
 	Interactive bool     `json:"interactive"`
+	// TimeoutSeconds overrides the configured timeout, within the ceiling.
+	TimeoutSeconds int `json:"timeout_seconds"`
+	// MaxOutputBytes overrides the artifact budget, within the ceiling.
+	MaxOutputBytes int64 `json:"max_output_bytes"`
 }
 
 // tokens returns the argv to run, preferring an explicit list.
@@ -63,12 +67,14 @@ func (s *Server) start(c *gin.Context, source models.RunSource) {
 	}
 	actor := currentActor(c)
 	view, err := s.runs.Start(c.Request.Context(), services.StartInput{
-		ProjectSlug: strings.TrimSpace(body.Project),
-		Argv:        argv,
-		Operator:    actor.operator,
-		ClientIP:    actor.clientIP,
-		Source:      source,
-		Interactive: body.Interactive,
+		ProjectSlug:    strings.TrimSpace(body.Project),
+		Argv:           argv,
+		Operator:       actor.operator,
+		ClientIP:       actor.clientIP,
+		Source:         source,
+		Interactive:    body.Interactive,
+		TimeoutSeconds: body.TimeoutSeconds,
+		MaxOutputBytes: body.MaxOutputBytes,
 	})
 	if err != nil {
 		s.fail(c, err)
@@ -87,6 +93,7 @@ func (s *Server) list(c *gin.Context) {
 	filter := services.RunFilter{
 		Project: strings.TrimSpace(c.Query("project")),
 		Status:  strings.TrimSpace(c.Query("status")),
+		Since:   queryUint(c, "since", 0),
 		Limit:   queryInt(c, "limit", 50),
 		Offset:  queryInt(c, "offset", 0),
 	}
@@ -178,4 +185,13 @@ func queryInt(c *gin.Context, name string, fallback int) int {
 		return fallback
 	}
 	return value
+}
+
+// queryUint reads a non negative integer query parameter with a fallback.
+func queryUint(c *gin.Context, name string, fallback uint) uint {
+	value := queryInt(c, name, int(fallback))
+	if value < 0 {
+		return fallback
+	}
+	return uint(value)
 }

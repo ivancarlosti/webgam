@@ -129,8 +129,22 @@ type GAM struct {
 	Timeout time.Duration
 	// MaxConcurrentRuns is the global process budget.
 	MaxConcurrentRuns int
-	// MaxOutputBytes is how much stdout/stderr is kept per run.
+	// ProjectMaxConcurrentRuns is how many runs one project may have in flight
+	// at the same time. GAM shares files between the processes of a project, so
+	// 1 is the only value that is safe for every project kind.
+	ProjectMaxConcurrentRuns int
+	// MaxOutputBytes is how much stdout/stderr is kept per run in memory.
 	MaxOutputBytes int
+	// RunOutputMaxBytes is the ceiling of the stdout/stderr artifact kept on
+	// disk for one run. Zero disables the artifacts.
+	RunOutputMaxBytes int64
+	// RunTimeoutMax is the ceiling a per-run timeout can reach.
+	RunTimeoutMax time.Duration
+	// ReplayEvents is how many events of a run stay in memory for the SSE
+	// replay. The rest is replayed from the artifact.
+	ReplayEvents int
+	// BatchMaxItems bounds how many commands one batch can queue.
+	BatchMaxItems int
 	// AllowRawCommands permits argv outside the read-only allow-list.
 	AllowRawCommands bool
 	// RetentionDays prunes finished runs and audit entries; 0 disables pruning.

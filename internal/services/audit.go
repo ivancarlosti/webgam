@@ -25,6 +25,10 @@ const (
 	ActionProjectVerify = "project.verify"
 	ActionRunStart      = "run.start"
 	ActionRunCancel     = "run.cancel"
+	ActionRunDownload   = "run.download"
+	ActionBatchStart    = "batch.start"
+	ActionBatchCancel   = "batch.cancel"
+	ActionBatchRetry    = "batch.retry"
 	ActionSettingsSet   = "settings.update"
 )
 

@@ -159,6 +159,28 @@ segment. A `config_dir` from `gam.cfg` is resolved and must stay inside
 `GAM_CONFIG_DIR`; anything with `..` or an absolute path outside the mount is
 rejected. Uploads are limited to 1 MiB and written with `0600`.
 
+Run artifacts are addressed by the numeric run id and a two value allow-list
+(`stdout`, `stderr`), so a download request cannot name a file: the path is
+built by the server and the id comes from the URL as an integer.
+
+## Run output on disk
+
+- `runs/<id>/` is `0750` and the three files are `0640`; the mode is applied
+  after creating the file so a permissive umask cannot expose it.
+- A download is authenticated exactly like every other call — session cookie
+  plus CSRF for the console, bearer token with its CIDR list for the API — and
+  is written to the audit trail as `run.download` with the size.
+- Only the chunks of the GAM process are spooled. The transcript lines the
+  server writes stay in the row, so an artifact cannot be used to smuggle
+  server-authored text into a parse of GAM output.
+- The artifact budget bounds the volume: `GAM_RUN_OUTPUT_MAX_BYTES` per stream
+  plus the event log (1 MiB floor, 32 MiB ceiling per run), and
+  `retention_days` removes the folder with the row. Watch the folder with
+  `du -sh "$GAM_HOST_DIR/runs"`.
+- A run whose artifact hit its budget is stored with `output_complete: false`;
+  a download of it says so in `X-Output-Complete`. Never treat a truncated file
+  as the whole export.
+
 ## Container and filesystem
 
 - Runs as UID/GID **10001**, not root. The entrypoint starts as root only to
@@ -190,7 +212,8 @@ rejected. Uploads are limited to 1 MiB and written with `0600`.
 Every mutation is recorded in `audit_logs` with operator, client IP, action,
 project, target and detail: `login`, `logout`, `login_failed`, `project.sync`,
 `project.update`, `project.credentials`, `project.verify`, `run.start`,
-`run.cancel`, `token.create`, `token.update`, `token.rotate`, `token.revoke`,
+`run.cancel`, `run.download`, `batch.start`, `batch.cancel`, `batch.retry`,
+`token.create`, `token.update`, `token.rotate`, `token.revoke`,
 `settings.update`. The table is append-only; retention pruning is the only
 delete.
 

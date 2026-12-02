@@ -5,11 +5,12 @@ One container, one mounted folder, one configuration section per Google
 Workspace domain — credentials never leave the host.
 
 - **Console:** projects, an Actions page of reviewed GAM recipes, live run output
-  (SSE + terminal input), run history, API token with CIDR allow-lists, runtime
-  settings and the audit trail, in seven languages (en-US, es-ES, pt-BR, fr-FR,
-  hi-IN, ar-SA, zh-CN, RTL-aware).
+  (SSE + terminal input), bulk runs, downloadable output artifacts, run history,
+  API token with CIDR allow-lists, runtime settings and the audit trail, in seven
+  languages (en-US, es-ES, pt-BR, fr-FR, hi-IN, ar-SA, zh-CN, RTL-aware).
 - **API:** the same operations as a bearer-token API under `/api/v1`, with the
-  streaming endpoint for automation.
+  streaming endpoint, per-run timeouts and output budgets, batches and artifact
+  downloads for automation.
 - **GAM:** the binary ships inside the image (`/opt/gam/current/gam`); every
   project is a `[section]` in the mounted `gam.cfg`.
 

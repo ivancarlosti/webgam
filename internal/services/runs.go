@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -15,12 +16,17 @@ import (
 )
 
 const (
-	// maxEventHistory bounds the replay buffer of a run.
-	maxEventHistory = 8192
 	// maxSubscribers bounds the listeners on one run.
 	maxSubscribers = 32
 	// queuePoll is how often a queued run retries the global budget.
 	queuePoll = 200 * time.Millisecond
+	// minRunTimeoutSeconds is the shortest timeout a caller may request.
+	minRunTimeoutSeconds = 5
+	// maxRunTimeoutSecondsHard bounds GAM_RUN_TIMEOUT_MAX itself, so a typo
+	// cannot turn a run into a process that never ends.
+	maxRunTimeoutSecondsHard = 24 * 60 * 60
+	// minRunOutputBytes is the smallest artifact budget a caller may request.
+	minRunOutputBytes = 1024
 )
 
 // RunStep is one GAM invocation of a multi-step action. The action service
@@ -58,6 +64,14 @@ type StartInput struct {
 	Source      models.RunSource
 	// Interactive keeps stdin available for prompts through Write.
 	Interactive bool
+	// TimeoutSeconds overrides the configured timeout for this run. The value
+	// is clamped to the deployment ceiling, and 0 means "use the default".
+	TimeoutSeconds int
+	// MaxOutputBytes overrides the artifact budget of this run. The value is
+	// clamped to the deployment ceiling, and 0 means "use the default".
+	MaxOutputBytes int64
+	// BatchID records the batch that queued the run, when there is one.
+	BatchID uint
 }
 
 // RunView is the JSON shape of a run.
@@ -72,16 +86,28 @@ type RunView struct {
 	ExitCode    *int                   `json:"exit_code"`
 	Stdout      string                 `json:"stdout"`
 	Stderr      string                 `json:"stderr"`
-	Truncated   bool                   `json:"truncated"`
-	Interactive bool                   `json:"interactive"`
-	Error       string                 `json:"error"`
-	Operator    string                 `json:"operator"`
-	ClientIP    string                 `json:"client_ip"`
-	Source      models.RunSource       `json:"source"`
-	StartedAt   *time.Time             `json:"started_at"`
-	FinishedAt  *time.Time             `json:"finished_at"`
-	DurationMS  int64                  `json:"duration_ms"`
-	CreatedAt   time.Time              `json:"created_at"`
+	// Truncated keeps its 1.x meaning; the two flags below separate the memory
+	// budget from the artifact budget.
+	Truncated       bool             `json:"truncated"`
+	OutputTruncated bool             `json:"output_truncated"`
+	OutputComplete  bool             `json:"output_complete"`
+	BytesStdout     int64            `json:"bytes_stdout"`
+	BytesStderr     int64            `json:"bytes_stderr"`
+	LinesStdout     int64            `json:"lines_stdout"`
+	LinesStderr     int64            `json:"lines_stderr"`
+	LastOutputAt    *time.Time       `json:"last_output_at"`
+	TimeoutSeconds  int              `json:"timeout_seconds"`
+	MaxOutputBytes  int64            `json:"max_output_bytes"`
+	BatchID         *uint            `json:"batch_id"`
+	Interactive     bool             `json:"interactive"`
+	Error           string           `json:"error"`
+	Operator        string           `json:"operator"`
+	ClientIP        string           `json:"client_ip"`
+	Source          models.RunSource `json:"source"`
+	StartedAt       *time.Time       `json:"started_at"`
+	FinishedAt      *time.Time       `json:"finished_at"`
+	DurationMS      int64            `json:"duration_ms"`
+	CreatedAt       time.Time        `json:"created_at"`
 }
 
 // RunEvent is one message of the stream.
@@ -131,6 +157,14 @@ type run struct {
 	source      models.RunSource
 	interactive bool
 	createdAt   time.Time
+	// timeout and maxOutput bound this run; batchID links it to its batch.
+	timeout   time.Duration
+	maxOutput int64
+	batchID   uint
+	// artifact spools the output and the event log; nil when disabled.
+	artifact *runArtifact
+	// replay bounds the in-memory event history of this run.
+	replay int
 
 	mu          sync.Mutex
 	status      models.RunStatus
@@ -154,6 +188,15 @@ type run struct {
 	cancel     context.CancelFunc
 	finished   chan struct{}
 	once       sync.Once
+	// Progress counters: bytes and lines of each stream, the time of the last
+	// output and whether the artifact will hold everything.
+	bytesOut   int64
+	bytesErr   int64
+	linesOut   int64
+	linesErr   int64
+	partialOut bool
+	partialErr bool
+	lastOutput *time.Time
 }
 
 // Runs owns every GAM process of the server.
@@ -168,7 +211,9 @@ type Runs struct {
 
 	mu     sync.RWMutex
 	active map[uint]*run
-	locks  map[string]*sync.Mutex
+	// perProject counts the runs in flight for each slug. A counter instead of
+	// a mutex is what allows GAM_PROJECT_MAX_CONCURRENT_RUNS above 1.
+	perProject map[string]int
 
 	gateMu  sync.Mutex
 	running int
@@ -178,30 +223,40 @@ type Runs struct {
 // the server shuts down it cancels this context and the children are killed.
 func NewRuns(base context.Context, db *database.DB, paths *gam.Paths, projects *Projects, settings *Settings, audit *Audit, log *slog.Logger) *Runs {
 	return &Runs{
-		base:     base,
-		db:       db,
-		paths:    paths,
-		projects: projects,
-		settings: settings,
-		audit:    audit,
-		log:      log,
-		active:   map[uint]*run{},
-		locks:    map[string]*sync.Mutex{},
+		base:       base,
+		db:         db,
+		paths:      paths,
+		projects:   projects,
+		settings:   settings,
+		audit:      audit,
+		log:        log,
+		active:     map[uint]*run{},
+		perProject: map[string]int{},
 	}
 }
 
-// projectLock returns the mutex serialising the commands of one project: GAM
-// shares files between processes of the same project, so two runs at once is a
-// bug, not concurrency.
-func (s *Runs) projectLock(slug string) *sync.Mutex {
+// tryAcquireProject reserves one of the run slots of a project. The limit is
+// read at every attempt, so a settings change applies to the next run.
+func (s *Runs) tryAcquireProject(slug string) bool {
+	limit := s.settings.ProjectMaxConcurrentRuns()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	lock, ok := s.locks[slug]
-	if !ok {
-		lock = &sync.Mutex{}
-		s.locks[slug] = lock
+	if s.perProject[slug] >= limit {
+		return false
 	}
-	return lock
+	s.perProject[slug]++
+	return true
+}
+
+// releaseProject gives a slot back.
+func (s *Runs) releaseProject(slug string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if count := s.perProject[slug]; count > 1 {
+		s.perProject[slug] = count - 1
+		return
+	}
+	delete(s.perProject, slug)
 }
 
 // acquire reserves one of the global process slots, waiting for one when the
@@ -266,12 +321,55 @@ func (s *Runs) unregister(id uint) {
 // Busy reports whether the project has a run in flight. Deleting a project
 // needs this: a live process still holds the section and the credential files.
 func (s *Runs) Busy(slug string) bool {
-	lock := s.projectLock(slug)
-	if lock.TryLock() {
-		lock.Unlock()
-		return false
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.perProject[slug] > 0
+}
+
+// resolveTimeout applies the per-run override and the deployment ceiling.
+func (s *Runs) resolveTimeout(requested int) (time.Duration, error) {
+	if requested < 0 {
+		return 0, BadRequest(CodeInvalidRequest, "the timeout must not be negative")
 	}
-	return true
+	if requested > 0 && requested < minRunTimeoutSeconds {
+		return 0, BadRequest(CodeInvalidRequest, "the timeout must be at least %d seconds", minRunTimeoutSeconds)
+	}
+	if requested > maxRunTimeoutSecondsHard {
+		return 0, BadRequest(CodeInvalidRequest, "the timeout must be at most %d seconds", maxRunTimeoutSecondsHard)
+	}
+	timeout := s.settings.Timeout()
+	if requested > 0 {
+		timeout = time.Duration(requested) * time.Second
+	}
+	// A caller asking for more than the operator allows is clamped instead of
+	// rejected: the run is still wanted, only smaller than requested.
+	if ceiling := s.settings.RunTimeoutMax(); timeout > ceiling {
+		timeout = ceiling
+	}
+	return timeout, nil
+}
+
+// resolveOutputBudget applies the per-run artifact override.
+func (s *Runs) resolveOutputBudget(requested int64) (int64, error) {
+	if requested < 0 {
+		return 0, BadRequest(CodeInvalidRequest, "max_output_bytes must not be negative")
+	}
+	ceiling := s.settings.RunOutputMaxBytes()
+	if requested == 0 {
+		return ceiling, nil
+	}
+	if requested < minRunOutputBytes {
+		return 0, BadRequest(CodeInvalidRequest,
+			"max_output_bytes must be at least %d", minRunOutputBytes)
+	}
+	if ceiling == 0 {
+		return 0, BadRequest(CodeInvalidRequest,
+			"run output artifacts are disabled on this server; remove max_output_bytes")
+	}
+	if requested > ceiling {
+		return ceiling, nil
+	}
+	return requested, nil
 }
 
 // Start validates, queues and launches a run.
@@ -286,6 +384,14 @@ func (s *Runs) Start(ctx context.Context, input StartInput) (*RunView, error) {
 	if err != nil {
 		return nil, err
 	}
+	timeout, err := s.resolveTimeout(input.TimeoutSeconds)
+	if err != nil {
+		return nil, err
+	}
+	budget, err := s.resolveOutputBudget(input.MaxOutputBytes)
+	if err != nil {
+		return nil, err
+	}
 	credentials, err := s.projects.Credentials(ctx, input.ProjectSlug)
 	if err != nil {
 		return nil, err
@@ -295,21 +401,28 @@ func (s *Runs) Start(ctx context.Context, input StartInput) (*RunView, error) {
 		return nil, Unavailable(CodeGamMissing, "%v", err)
 	}
 
-	lock := s.projectLock(input.ProjectSlug)
-	if !lock.TryLock() {
-		return nil, Conflict(CodeProjectBusy, "the project is already running a command")
+	if !s.tryAcquireProject(input.ProjectSlug) {
+		return nil, Conflict(CodeProjectBusy,
+			"%s already has %d run(s) in flight, the limit for one project",
+			input.ProjectSlug, s.settings.ProjectMaxConcurrentRuns())
 	}
 
 	now := time.Now().UTC()
 	row := models.Run{
-		ProjectSlug: input.ProjectSlug,
-		Action:      input.Action,
-		Status:      models.RunQueued,
-		Interactive: input.Interactive,
-		Operator:    input.Operator,
-		ClientIP:    input.ClientIP,
-		Source:      input.Source,
-		CreatedAt:   now,
+		ProjectSlug:    input.ProjectSlug,
+		Action:         input.Action,
+		Status:         models.RunQueued,
+		Interactive:    input.Interactive,
+		Operator:       input.Operator,
+		ClientIP:       input.ClientIP,
+		Source:         input.Source,
+		CreatedAt:      now,
+		TimeoutSeconds: int(timeout / time.Second),
+		MaxOutputBytes: budget,
+	}
+	if input.BatchID > 0 {
+		batchID := input.BatchID
+		row.BatchID = &batchID
 	}
 	row.SetArgv(steps[0].Argv)
 	row.Command = summarizeCommand(input.Action, steps)
@@ -323,7 +436,7 @@ func (s *Runs) Start(ctx context.Context, input StartInput) (*RunView, error) {
 	}
 	row.SetSteps(records)
 	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
-		lock.Unlock()
+		s.releaseProject(input.ProjectSlug)
 		return nil, As(err)
 	}
 
@@ -345,7 +458,15 @@ func (s *Runs) Start(ctx context.Context, input StartInput) (*RunView, error) {
 		stderr:      gam.NewBuffer(s.settings.MaxOutputBytes()),
 		subscribers: map[chan RunEvent]struct{}{},
 		finished:    make(chan struct{}),
+		timeout:     timeout,
+		maxOutput:   budget,
+		batchID:     input.BatchID,
+		replay:      s.settings.ReplayEvents(),
 	}
+	// The artifact is opened before the process starts so a client can already
+	// tail an empty file, and so a failure to spool downgrades the run instead
+	// of failing it.
+	job.artifact = openRunArtifact(s.paths, s.log, job.id, budget)
 	s.mu.Lock()
 	s.active[job.id] = job
 	s.mu.Unlock()
@@ -355,7 +476,7 @@ func (s *Runs) Start(ctx context.Context, input StartInput) (*RunView, error) {
 		Project: input.ProjectSlug, Target: row.Command, Detail: string(input.Source),
 	})
 
-	go s.execute(job, credentials, bin, lock)
+	go s.execute(job, credentials, bin)
 	return s.view(job), nil
 }
 
@@ -417,14 +538,14 @@ func stepLabel(index int, title string) string {
 }
 
 // execute waits for a process slot, runs every step of the job and records the
-// outcome. The configured timeout bounds the whole action, delays included: a
+// outcome. The timeout of the run bounds the whole action, delays included: a
 // multi-step recipe is one unit of work, not a sequence of unbounded commands.
-func (s *Runs) execute(job *run, credentials Credentials, bin string, lock *sync.Mutex) {
-	defer lock.Unlock()
+func (s *Runs) execute(job *run, credentials Credentials, bin string) {
+	defer s.releaseProject(job.project)
 	defer s.unregister(job.id)
 	defer close(job.finished)
 
-	ctx, cancel := context.WithTimeout(s.base, s.settings.Timeout())
+	ctx, cancel := context.WithTimeout(s.base, job.timeout)
 	defer cancel()
 
 	job.mu.Lock()
@@ -445,10 +566,18 @@ func (s *Runs) execute(job *run, credentials Credentials, bin string, lock *sync
 	job.emitLocked(RunEvent{Type: EventStatus, Status: models.RunRunning})
 	job.mu.Unlock()
 
+	// A per-run scratch folder keeps the temporary files of two runs apart. It
+	// only exists when the run has an artifact folder anyway.
+	tempDir := ""
+	if job.artifact != nil {
+		tempDir = s.paths.RunTempDir(job.id)
+		defer s.clearTempDir(job.id)
+	}
 	env := s.paths.GamEnv(gam.EnvOptions{
 		Section:     credentials.Section,
 		OAuthFile:   credentials.OAuthToken,
 		ServiceFile: credentials.ServiceAccount,
+		TempDir:     tempDir,
 	})
 	captured := map[string]string{}
 	var lastCode int
@@ -687,22 +816,41 @@ func (s *Runs) settle(job *run, status models.RunStatus, exitCode *int, runError
 	stderr := job.stderr.String()
 	truncated := job.stdout.Truncated() || job.stderr.Truncated()
 	job.truncated = truncated
+	// The artifact decides whether the download endpoint holds everything: a
+	// stream that hit its budget makes the artifact incomplete, not the run.
+	complete := job.artifact.complete()
+	linesOut := countedLines(job.linesOut, job.partialOut)
+	linesErr := countedLines(job.linesErr, job.partialErr)
 	duration := int64(0)
 	if job.startedAt != nil {
 		duration = job.finishedAt.Sub(*job.startedAt).Milliseconds()
 	}
+	bytesOut, bytesErr := job.bytesOut, job.bytesErr
+	lastOutput := job.lastOutput
+	startedAt, finishedAt := job.startedAt, job.finishedAt
 	job.mu.Unlock()
 
+	// The files can be closed as soon as the process is gone: nothing writes to
+	// them any more, and a reader gets a consistent size.
+	job.artifact.close()
+
 	updates := map[string]any{
-		"status":      status,
-		"exit_code":   exitCode,
-		"stdout":      stdout,
-		"stderr":      stderr,
-		"truncated":   truncated,
-		"error":       runError,
-		"started_at":  job.startedAt,
-		"finished_at": job.finishedAt,
-		"duration_ms": duration,
+		"status":           status,
+		"exit_code":        exitCode,
+		"stdout":           stdout,
+		"stderr":           stderr,
+		"truncated":        truncated,
+		"output_truncated": truncated,
+		"output_complete":  complete,
+		"bytes_stdout":     bytesOut,
+		"bytes_stderr":     bytesErr,
+		"lines_stdout":     linesOut,
+		"lines_stderr":     linesErr,
+		"last_output_at":   lastOutput,
+		"error":            runError,
+		"started_at":       startedAt,
+		"finished_at":      finishedAt,
+		"duration_ms":      duration,
 	}
 	if err := s.db.Model(&models.Run{}).Where("id = ?", job.id).Updates(updates).Error; err != nil {
 		s.log.Error("cannot store the run result", "run", job.id, "error", err)
@@ -716,6 +864,45 @@ func (s *Runs) settle(job *run, status models.RunStatus, exitCode *int, runError
 		})
 	}
 	job.emit(RunEvent{Type: EventEnd, Status: status, ExitCode: exitCode, Error: runError, Truncated: truncated})
+}
+
+// countedLines turns the newline counter into the line count a caller expects:
+// the complete lines plus the unfinished one GAM is still writing.
+func countedLines(lines int64, partial bool) int64 {
+	if partial {
+		return lines + 1
+	}
+	return lines
+}
+
+// clearTempDir removes the scratch folder of a run, leaving the artifacts.
+func (s *Runs) clearTempDir(id uint) {
+	dir := s.paths.RunTempDir(id)
+	if err := os.RemoveAll(dir); err != nil {
+		s.log.Warn("cannot remove the scratch folder of a run", "run", id, "error", err)
+	}
+}
+
+// Wait blocks until the run reaches a terminal state and returns its view. It is
+// the primitive a batch worker needs to follow the run it queued. The final read
+// outlives the cancel of the caller: the state of the run is the answer, even
+// when the caller stopped waiting for it.
+func (s *Runs) Wait(ctx context.Context, id uint) (RunView, error) {
+	read := context.WithoutCancel(ctx)
+	job := s.live(id)
+	if job == nil {
+		return s.Get(read, id)
+	}
+	select {
+	case <-ctx.Done():
+		select {
+		case <-job.finished:
+		default:
+			return RunView{}, Unavailable(CodeUnavailable, "the wait for run %d ended", id)
+		}
+	case <-job.finished:
+	}
+	return s.Get(read, id)
 }
 
 func firstLine(text string) string {

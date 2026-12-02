@@ -19,11 +19,45 @@ folder) is the only writable state:
 │       ├── oauth2service.json     service-account key (alternative to OAuth)
 │       └── work/                  GAM working directory, created on demand
 ├── cache/                     GAM cache
-└── tmp/                       TMPDIR handed to every run
+├── tmp/                       TMPDIR of the runs without an artifact
+└── runs/
+    └── <run id>/              artifacts of one run
+        ├── stdout.log         everything GAM wrote to stdout
+        ├── stderr.log         everything GAM wrote to stderr
+        ├── events.jsonl       the SSE events, for a lossless replay
+        └── tmp/               TMPDIR of this run only
 ```
 
 The folder is created on start if missing. Nothing from it is baked into the
 image, and `.dockerignore` keeps it out of the build context.
+
+## Run artifacts
+
+Every run gets `runs/<id>/` when `GAM_RUN_OUTPUT_MAX_BYTES` is not `0`. The
+files are `0640` and the folders `0750`, both owned by the user the server runs
+as, so the download endpoint does not need a world-readable file and an operator
+can still `rsync` the folder.
+
+- Only the chunks of the GAM process are spooled. The transcript lines the
+  server writes itself (`$ gam ...`, the waits, the captured values) stay in the
+  database row: they are commentary, not output.
+- Each stream has its own budget. When stdout reaches
+  `GAM_RUN_OUTPUT_MAX_BYTES` the file stops growing and the run is stored with
+  `output_complete: false`; stderr keeps going.
+- `events.jsonl` has its own budget: at least 1 MiB, at most 32 MiB, never more
+  than the output budget when that is larger. It stops appending when the
+  budget is exhausted, which bounds the volume even for a command that prints
+  millions of lines.
+- One SSE frame carries at most 32 KiB, so one event always fits in the log of
+  the smallest run and the browser never has to paint a whole export at once.
+- Each run gets its own `TMPDIR` (`runs/<id>/tmp`) so two commands cannot see
+  each other's temporary files. The folder is removed when the run ends; the
+  three files stay.
+- `retention_days` deletes the row **and** the folder, so the disk footprint
+  follows the history.
+- A missing artifact is not an error: the download endpoint falls back to the
+  transcript stored in the row, which is what the runs from before this feature
+  have.
 
 ## gam.cfg
 
@@ -271,14 +305,47 @@ sandbox: with `true` an operator can do anything the GAM account can.
   sees them.
 - Output is kept in memory as it streams, up to `GAM_MAX_OUTPUT_BYTES` per
   stream — the *most recent* bytes, because the error at the end is what
-  matters. Beyond the limit the run is flagged `truncated`.
-- Each execution is bounded by `GAM_TIMEOUT_SECONDS`; a preprogrammed action
-  spends that one budget across all of its steps, delays included. Cancelling
-  sends SIGTERM to the whole process group and SIGKILL five seconds later,
-  because GAM's bootloader forks.
-- `GAM_MAX_CONCURRENT_RUNS` is a global budget: a project may have at most one
-  run at a time (`409 project_busy` otherwise), and a run that finds no free
-  global slot stays `queued`, retrying every 200 ms until a slot frees up.
+  matters. Beyond the limit the transcript is flagged `truncated`
+  (`output_truncated` in the API). The same bytes are appended to
+  `runs/<id>/stdout.log` and `stderr.log`, up to `GAM_RUN_OUTPUT_MAX_BYTES` per
+  stream, which is what a download returns: two budgets, two flags.
+- Each execution is bounded by its own timeout: `GAM_TIMEOUT_SECONDS` by
+  default, `timeout_seconds` when the caller asks for one, clamped to
+  `GAM_RUN_TIMEOUT_MAX`. A preprogrammed action spends that one budget across
+  all of its steps, delays included. Cancelling sends SIGTERM to the whole
+  process group and SIGKILL five seconds later, because GAM's bootloader forks.
+- `GAM_MAX_CONCURRENT_RUNS` is the global budget: a run that finds no free slot
+  stays `queued`, retrying every 200 ms until one frees up.
+- `GAM_PROJECT_MAX_CONCURRENT_RUNS` (default 1) is the per project budget. The
+  default reproduces the old behaviour — a second run answers
+  `409 project_busy` and the message names the limit — and is the safe value for
+  every project kind. Raise it only when the project uses
+  `oauth2service.json`: GAM keeps `cache/` inside the configuration folder and
+  rewrites `oauth2.txt` when it refreshes a token, and two processes doing that
+  at the same time is a race nobody wants.
+- `GAM_RUN_REPLAY_EVENTS` bounds the events kept in memory for the SSE replay;
+  the rest is read back from `runs/<id>/events.jsonl`, so a client that
+  reconnects after the window still sees the whole stream once.
+
+## Batches
+
+`POST /projects/{slug}/batches` queues up to `GAM_BATCH_MAX_ITEMS` commands for
+one project and returns immediately. Behind it:
+
+- a worker pool sized `min(concurrency, GAM_PROJECT_MAX_CONCURRENT_RUNS,
+  GAM_MAX_CONCURRENT_RUNS)`, defaulting to the project budget;
+- one run per item, with the batch `timeout_seconds` and `max_output_bytes`
+  applied to each;
+- a `409 project_busy` from a worker is retried after 500 ms instead of failing
+  the item: the slot the previous command just released is the one it wants;
+- `stop_on_error` stops handing out new items after the first failure; the
+  commands already running finish;
+- the items, their runs and their exit codes stay in the database, so
+  `GET /batches/{id}` shows what happened and `POST /batches/{id}/retry` can
+  queue the failed ones again;
+- a restart marks a batch that was in flight as `interrupted` and fails the
+  items that never finished: a command that may already have changed the domain
+  must not be repeated silently.
 
 ## The binary
 

@@ -82,6 +82,25 @@ func (r *reader) hours(key string, def, min, max int) time.Duration {
 	return time.Duration(r.integer(key, def, min, max)) * time.Hour
 }
 
+// size parses a 64 bit number of bytes inside [min, max]. Byte budgets do not
+// fit an int on 32 bit builds, and a misconfigured 4 GiB limit must not wrap.
+func (r *reader) size(key string, def, min, max int64) int64 {
+	raw := r.raw(key)
+	if raw == "" {
+		return def
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		r.fail(key, "must be a number of bytes (got %q)", raw)
+		return def
+	}
+	if value < min || value > max {
+		r.fail(key, "must be between %d and %d bytes (got %d)", min, max, value)
+		return def
+	}
+	return value
+}
+
 // base64Key decodes ENCRYPTION_KEY and requires at least 32 bytes.
 func (r *reader) base64Key(key string) []byte {
 	raw := r.required(key)

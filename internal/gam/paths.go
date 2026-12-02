@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -50,6 +51,7 @@ func Slugify(value string) string {
 //	/data/gam/projects/<slug>/
 //	/data/gam/cache/          (GAM cache)
 //	/data/gam/tmp/            (scratch space)
+//	/data/gam/runs/<id>/      (stdout, stderr, event log of one run)
 type Paths struct {
 	// Root is the absolute path of the mounted configuration folder.
 	Root string
@@ -111,9 +113,41 @@ func (p *Paths) CacheDir() string { return filepath.Join(p.Root, "cache") }
 // TempDir is the scratch space handed to GAM through TMPDIR.
 func (p *Paths) TempDir() string { return filepath.Join(p.Root, "tmp") }
 
+// RunsDir holds the artifacts of every run.
+func (p *Paths) RunsDir() string { return filepath.Join(p.Root, "runs") }
+
+// RunDir is the artifact folder of one run.
+func (p *Paths) RunDir(id uint) string {
+	return filepath.Join(p.RunsDir(), strconv.FormatUint(uint64(id), 10))
+}
+
+// RunStdoutPath is the stdout artifact of one run.
+func (p *Paths) RunStdoutPath(id uint) string { return filepath.Join(p.RunDir(id), "stdout.log") }
+
+// RunStderrPath is the stderr artifact of one run.
+func (p *Paths) RunStderrPath(id uint) string { return filepath.Join(p.RunDir(id), "stderr.log") }
+
+// RunEventsPath is the append-only event log of one run, used to replay a
+// stream once the memory window is gone.
+func (p *Paths) RunEventsPath(id uint) string { return filepath.Join(p.RunDir(id), "events.jsonl") }
+
+// RunTempDir is the scratch folder of one run, handed to GAM as TMPDIR.
+func (p *Paths) RunTempDir(id uint) string { return filepath.Join(p.RunDir(id), "tmp") }
+
+// EnsureRunDir creates the artifact folder of one run with the permissions the
+// server uses everywhere: readable by the process group, not by others.
+func (p *Paths) EnsureRunDir(id uint) error {
+	for _, dir := range []string{p.RunDir(id), p.RunTempDir(id)} {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return fmt.Errorf("gam: cannot create %s: %w", dir, err)
+		}
+	}
+	return nil
+}
+
 // EnsureBase creates the folders the server owns.
 func (p *Paths) EnsureBase() error {
-	for _, dir := range []string{p.Root, p.ProjectsDir(), p.CacheDir(), p.TempDir()} {
+	for _, dir := range []string{p.Root, p.ProjectsDir(), p.CacheDir(), p.TempDir(), p.RunsDir()} {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			return fmt.Errorf("gam: cannot create %s: %w", dir, err)
 		}
@@ -184,10 +218,14 @@ type EnvOptions struct {
 	Section     string
 	OAuthFile   string
 	ServiceFile string
+	// TempDir overrides the shared scratch space with a per-run folder, so two
+	// runs cannot see each other's temporary files.
+	TempDir string
 }
 
 // pinned lists the variables that must never leak in from the parent process:
-// the server decides the section and the credential files, not the caller.
+// the server decides the section, the credential files, the scratch folder and
+// the terminal, not the caller.
 var pinned = map[string]bool{
 	"GAMCFGDIR":                      true,
 	"GAMCFGSECTION":                  true,
@@ -195,10 +233,20 @@ var pinned = map[string]bool{
 	"OAUTHFILE":                      true,
 	"OAUTHSERVICEFILE":               true,
 	"GOOGLE_APPLICATION_CREDENTIALS": true,
+	"HOME":                           true,
+	"TMPDIR":                         true,
+	"TERM":                           true,
+	"NO_COLOR":                       true,
+	"LANG":                           true,
+	"TZ":                             true,
 }
 
 // GamEnv builds the environment of one GAM process.
 func (p *Paths) GamEnv(opts EnvOptions) []string {
+	tempDir := p.TempDir()
+	if opts.TempDir != "" {
+		tempDir = opts.TempDir
+	}
 	env := make([]string, 0, len(os.Environ())+12)
 	for _, entry := range os.Environ() {
 		name, _, found := strings.Cut(entry, "=")
@@ -211,7 +259,7 @@ func (p *Paths) GamEnv(opts EnvOptions) []string {
 		"GAMCFGDIR="+p.Root,
 		"GAMUSERCONFIGDIR="+p.Root,
 		"HOME="+p.Root,
-		"TMPDIR="+p.TempDir(),
+		"TMPDIR="+tempDir,
 		"TERM=dumb",
 		"NO_COLOR=1",
 		"LANG=C.UTF-8",

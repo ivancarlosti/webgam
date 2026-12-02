@@ -183,7 +183,20 @@ export interface Run {
   exit_code: number | null
   stdout: string
   stderr: string
+  // truncated and output_truncated describe the in-memory transcript;
+  // output_complete describes the artifact on disk, which is what a download
+  // returns. They are two budgets, not two views of the same one.
   truncated: boolean
+  output_truncated: boolean
+  output_complete: boolean
+  bytes_stdout: number
+  bytes_stderr: number
+  lines_stdout: number
+  lines_stderr: number
+  last_output_at: string | null
+  timeout_seconds: number
+  max_output_bytes: number
+  batch_id: number | null
   interactive: boolean
   error: string
   operator: string
@@ -200,7 +213,96 @@ export interface StartRunInput {
   command?: string
   argv?: string[]
   interactive?: boolean
+  // Both are clamped to the deployment ceilings; ask GET /projects/:slug/limits
+  // first to know them.
+  timeout_seconds?: number
+  max_output_bytes?: number
 }
+
+// RunLimits is what a caller may ask for before starting anything.
+export interface RunLimits {
+  project_slug?: string
+  timeout_seconds: number
+  run_timeout_max_seconds: number
+  run_output_max_bytes: number
+  artifacts_enabled: boolean
+  max_output_buffer_bytes: number
+  max_concurrent_runs: number
+  project_max_concurrent_runs: number
+  replay_events: number
+  batch_max_items: number
+  allow_raw_commands: boolean
+}
+
+export type BatchStatus =
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'canceled'
+  | 'interrupted'
+
+export type BatchItemStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled'
+
+export interface BatchItem {
+  id: number
+  position: number
+  command: string
+  argv: string[]
+  status: BatchItemStatus
+  run_id: number | null
+  exit_code: number | null
+  error: string
+  attempts: number
+  started_at: string | null
+  finished_at: string | null
+}
+
+// BatchView is one bulk request: the counts are per status, so a caller can
+// follow it without walking the items.
+export interface BatchView {
+  id: number
+  project_slug: string
+  status: BatchStatus
+  concurrency: number
+  timeout_seconds: number
+  max_output_bytes: number
+  stop_on_error: boolean
+  total: number
+  queued: number
+  running: number
+  succeeded: number
+  failed: number
+  canceled: number
+  error: string
+  operator: string
+  client_ip: string
+  source: 'ui' | 'api'
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  items: BatchItem[] | null
+}
+
+export interface StartBatchInput {
+  argv_list: string[][]
+  concurrency?: number
+  timeout_seconds?: number
+  max_output_bytes?: number
+  stop_on_error?: boolean
+}
+
+export interface BatchList {
+  items: BatchView[]
+  total: number
+  limit: number
+  offset: number
+}
+
+// RunOutputStream is the artifact of a run a download may ask for. The value is
+// an allow-listed name, never a file: the path is built by the server from the
+// run id.
+export type RunOutputStream = 'stdout' | 'stderr'
 
 export interface TokenView {
   id: number
@@ -371,12 +473,32 @@ export const api = {
   deleteCredential: (slug: string, kind: CredentialKind) =>
     request<Project>('DELETE', `/api/projects/${encodeURIComponent(slug)}/credentials/${kind}`),
 
-  runs: (params: { project?: string; status?: string; limit?: number; offset?: number } = {}) =>
-    request<Paged<Run>>('GET', `/api/runs${query(params)}`),
+  runs: (params: {
+    project?: string
+    status?: string
+    since?: number
+    limit?: number
+    offset?: number
+  } = {}) => request<Paged<Run>>('GET', `/api/runs${query(params)}`),
   run: (id: number) => request<Run>('GET', `/api/runs/${id}`),
   startRun: (input: StartRunInput) => request<Run>('POST', '/api/runs', input),
   cancelRun: (id: number) => request<Run>('POST', `/api/runs/${id}/cancel`),
   writeRun: (id: number, data: string) => request<Run>('POST', `/api/runs/${id}/input`, { data }),
+  // outputUrl is what a download link points at: the browser sends the session
+  // cookie, so no fetch (and no CSRF token) is needed.
+  outputUrl: (id: number, stream: RunOutputStream) =>
+    `/api/runs/${id}/output/${stream}`,
+  limits: (slug: string) =>
+    request<RunLimits>('GET', `/api/projects/${encodeURIComponent(slug)}/limits`),
+
+  batches: (slug: string, params: { limit?: number; offset?: number } = {}) =>
+    request<BatchList>('GET', `/api/projects/${encodeURIComponent(slug)}/batches${query(params)}`),
+  batch: (id: number) => request<BatchView>('GET', `/api/batches/${id}`),
+  startBatch: (slug: string, input: StartBatchInput) =>
+    request<BatchView>('POST', `/api/projects/${encodeURIComponent(slug)}/batches`, input),
+  cancelBatch: (id: number) => request<BatchView>('POST', `/api/batches/${id}/cancel`),
+  retryBatch: (id: number, failedOnly = true) =>
+    request<BatchView>('POST', `/api/batches/${id}/retry`, { failed_only: failedOnly }),
 
   settings: () => request<SettingsPayload>('GET', '/api/settings'),
   saveSettings: (values: SettingsValues) => request<SettingsPayload>('PUT', '/api/settings', values),

@@ -27,9 +27,10 @@ python3 -m py_compile scripts/gamfetch.py scripts/gamfetch_lib.py
 
 | Package | What is covered |
 | --- | --- |
-| `internal/gam` | `Split`/`Join` quoting round-trips, the command guard (token limits, `select`, `config save`, strict mode), `RequiresRaw`, `gam.cfg` read/patch/remove/write preserving comments, slug rules. |
-| `internal/services` | The action catalogue (unique ids, known placeholders, a capture is read before it is used, every step passes the guard, read-only recipes work in strict mode, user/group parameters carry the picker kinds), parameter validation and placeholder rendering, the captured-value substitution, the directory CSV parser (header or headerless, quoted commas, duplicates, limits, strict-mode commands), the per-step transcript buffers, the folder-purge guard that refuses the mount layout, and the token helpers (label parsing and rendering, name derivation, CIDR parsing and error messages). |
-| `internal/config` | Validation of the whole environment: missing `ENCRYPTION_KEY`, placeholder passwords, bad locale/theme, bad CIDR lists, `AUTH_METHOD` requirements. |
+| `internal/gam` | `Split`/`Join` quoting round-trips, the command guard (token limits, `select`, `config save`, strict mode), `RequiresRaw`, `gam.cfg` read/patch/remove/write preserving comments, slug rules, the run artifact paths (`runs/<id>/…` staying inside the mount, `0750` folders) and the environment of a run (a per-run `TMPDIR` replacing the inherited one). |
+| `internal/services` | The action catalogue (unique ids, known placeholders, a capture is read before it is used, every step passes the guard, read-only recipes work in strict mode, user/group parameters carry the picker kinds), parameter validation and placeholder rendering, the captured-value substitution, the directory CSV parser (header or headerless, quoted commas, duplicates, limits, strict-mode commands), the per-step transcript buffers, the folder-purge guard that refuses the mount layout, the run artifact spool (byte budget per stream, cuts on a rune boundary, incomplete flag, event log replay and torn tail), the artifact/transcript choice behind a download, the timeout and output budget clamping, the per-project run counter, the settings ceilings and the `limits` view, the batch worker count and the batch/item rendering, and the token helpers (label parsing and rendering, name derivation, CIDR parsing and error messages). |
+| `internal/config` | Validation of the whole environment: missing `ENCRYPTION_KEY`, placeholder passwords, bad locale/theme, bad CIDR lists, `AUTH_METHOD` requirements, the byte budget reader (`GAM_RUN_OUTPUT_MAX_BYTES`), a timeout ceiling below the default and a project budget above the global one. |
+| `internal/models` | The physical column names the migration and the SQL updates depend on (`api_tokens.allowed_cidrs`, the run progress columns, the `batches`/`batch_items` tables). |
 | `internal/httpapi` | `safeRedirect` (open-redirect attempts), `bearerSecret` (`Authorization` vs `X-API-Token`), query parsing, the settings payload that keeps `locales`/`themes` in a save response. |
 | `internal/netutil` | The IP/CIDR set behind `TRUSTED_PROXIES` and the token's `allowed_cidrs`. |
 
@@ -142,6 +143,38 @@ a revoked token are the four paths most likely to regress. For the actions, chec
 the two blocking reasons: a disabled project (`project_disabled`) and
 `GAM_ALLOW_RAW_COMMANDS=false` (`action_blocked` on everything but the three
 inspection recipes).
+
+### Bulk runs and artifacts
+
+The download and batch paths are worth a manual pass too, because they touch the
+filesystem and the event log:
+
+```bash
+# the limits the server enforces, before asking for anything
+curl -s -b jar $BASE/api/projects/demo/limits | jq
+
+# a run with its own budgets, then the whole artifact back
+ID=$(curl -s -b jar -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
+      -d '{"project":"demo","command":"print users","timeout_seconds":3600,
+           "max_output_bytes":134217728}' $BASE/api/runs | jq -r .id)
+curl -s -b jar -D - -o users.csv $BASE/api/runs/$ID/output/stdout | grep -i x-output
+wc -l users.csv                                  # the whole export, not the buffer
+curl -s -b jar -H 'Range: bytes=100-199' -D - -o /dev/null \
+     $BASE/api/runs/$ID/output/stdout | grep -i content-range   # 206, bytes 100-199/N
+curl -sN -b jar "$BASE/api/runs/$ID/stream?since=0" | grep '^event:' | sort | uniq -c
+ls -l /data/gam/runs/$ID                         # 0750 dir, 0640 files, no world access
+```
+
+- `X-Output-Complete: false` means the artifact hit `GAM_RUN_OUTPUT_MAX_BYTES`:
+  the file is a prefix of the export, not the export.
+- The stream of a finished run must replay every frame from `events.jsonl` —
+  set `GAM_RUN_REPLAY_EVENTS=4` in the test container to force the disk path.
+- A second run started while the first is in flight answers `409 project_busy`
+  with `project_max_concurrent_runs` in the message.
+- A batch of three commands derives `succeeded`; with `stop_on_error` a failing
+  command leaves the rest `queued` and the batch `failed`; `retry` requeues them;
+  `cancel` marks every item `canceled`; killing the container mid-batch turns it
+  `interrupted` on the next start.
 
 `inspect-drive` is the load test: run it against a mailbox with thousands of
 files and watch the page. The three symptoms of a regression are a frozen tab,

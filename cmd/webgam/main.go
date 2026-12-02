@@ -116,10 +116,25 @@ func run() error {
 	// Delete needs to know whether a run is in flight; the runner already knows
 	// about projects, so the dependency is wired here instead of in the service.
 	projects.SetBusyChecker(runs.Busy)
+	batches := services.NewBatches(ctx, db, runs, projects, settings, audit, log)
 	tokens := services.NewTokens(db, log, audit)
 	gamService := services.NewGAM(paths, projects, settings, audit, log)
 	actions := services.NewActions(projects, runs, settings, gamService)
 	stats := services.NewStats(db, runs, gamService, tokens, auth)
+
+	// A batch whose workers died with the previous process cannot be resumed:
+	// its items are failed so an operator sees what did not run.
+	if err := batches.Recover(ctx); err != nil {
+		log.Warn("cannot recover the batches of the previous process", "error", err)
+	}
+	log.Info("run budgets",
+		"timeout_seconds", int(settings.Timeout()/time.Second),
+		"timeout_max_seconds", int(settings.RunTimeoutMax()/time.Second),
+		"output_buffer_bytes", settings.MaxOutputBytes(),
+		"artifact_bytes", settings.RunOutputMaxBytes(),
+		"runs_per_project", settings.ProjectMaxConcurrentRuns(),
+		"batch_max_items", settings.BatchMaxItems(),
+	)
 
 	if found, err := projects.List(ctx); err != nil {
 		log.Warn("cannot scan the projects folder", "error", err)
@@ -144,6 +159,7 @@ func run() error {
 		Auth:     auth,
 		Projects: projects,
 		Runs:     runs,
+		Batches:  batches,
 		Tokens:   tokens,
 		Settings: settings,
 		Audit:    audit,

@@ -26,7 +26,10 @@ func valid() *Config {
 		},
 		GAM: GAM{
 			ConfigDir: "/data/gam", Timeout: 300 * time.Second,
-			MaxConcurrentRuns: 2, MaxOutputBytes: 262144, RetentionDays: 30,
+			RunTimeoutMax: 4 * time.Hour, MaxConcurrentRuns: 2,
+			ProjectMaxConcurrentRuns: 1, MaxOutputBytes: 262144,
+			RunOutputMaxBytes: 256 << 20, ReplayEvents: 8192, BatchMaxItems: 100,
+			RetentionDays: 30,
 		},
 	}
 }
@@ -61,6 +64,13 @@ func TestValidateRejectsBadValues(t *testing.T) {
 		"keycloak without ids":   func(c *Config) { c.AuthMethod = models.AuthKeycloak },
 		"half a recaptcha":       func(c *Config) { c.Recaptcha.SiteKey = "site" },
 		"missing encryption key": func(c *Config) { c.EncryptionKey = nil },
+		"ceiling below the default timeout": func(c *Config) {
+			c.GAM.RunTimeoutMax = 60 * time.Second
+		},
+		"project budget above the global one": func(c *Config) {
+			c.GAM.ProjectMaxConcurrentRuns = 4
+		},
+		"negative artifact budget": func(c *Config) { c.GAM.RunOutputMaxBytes = -1 },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

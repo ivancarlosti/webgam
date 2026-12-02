@@ -83,6 +83,7 @@ const (
 	CodeActionUnknown      = "action_unknown"
 	CodeActionBlocked      = "action_blocked"
 	CodeRunFinished        = "run_finished"
+	CodeBatchFinished      = "batch_finished"
 	CodeGamMissing         = "gam_missing"
 	CodeGamRejected        = "gam_rejected"
 	CodeUnavailable        = "unavailable"

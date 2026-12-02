@@ -63,6 +63,12 @@ once the server, the database and the embedded SPA are ready; with an
 unreachable database it returns `503 {"status":"degraded"}`. The container
 healthcheck calls `/app/webgam healthcheck`, which probes the same endpoint.
 
+Every run also writes `runs/<id>/` under the mounted folder, so the host volume
+holds the export of a command, not only the GAM configuration. Size it for
+`GAM_RUN_OUTPUT_MAX_BYTES × the runs you want to keep` (256 MiB per stream by
+default, pruned with `GAM_RETENTION_DAYS`); `du -sh gam/runs` on the host tells
+you where you are.
+
 ## 5. Add the first project
 
 A project is one Google Workspace domain with its own `gam.cfg` section and its

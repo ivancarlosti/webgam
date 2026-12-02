@@ -39,6 +39,7 @@ type Deps struct {
 	Auth     *services.Auth
 	Projects *services.Projects
 	Runs     *services.Runs
+	Batches  *services.Batches
 	Tokens   *services.Tokens
 	Settings *services.Settings
 	Audit    *services.Audit
@@ -55,6 +56,7 @@ type Server struct {
 	auth     *services.Auth
 	projects *services.Projects
 	runs     *services.Runs
+	batches  *services.Batches
 	tokens   *services.Tokens
 	settings *services.Settings
 	audit    *services.Audit
@@ -72,6 +74,7 @@ func New(deps Deps) *Server {
 		auth:     deps.Auth,
 		projects: deps.Projects,
 		runs:     deps.Runs,
+		batches:  deps.Batches,
 		tokens:   deps.Tokens,
 		settings: deps.Settings,
 		audit:    deps.Audit,
@@ -121,17 +124,24 @@ func (s *Server) Handler() http.Handler {
 	console.PATCH("/projects/:slug", s.updateProject)
 	console.DELETE("/projects/:slug", s.deleteProject)
 	console.POST("/projects/:slug/verify", s.verifyProject)
+	console.GET("/projects/:slug/limits", s.getProjectLimits)
 	console.GET("/projects/:slug/actions", s.listActions)
 	console.POST("/projects/:slug/actions/:action", s.runAction)
 	console.GET("/projects/:slug/directory", s.getDirectory)
 	console.PUT("/projects/:slug/credentials/:kind", s.uploadCredential)
 	console.DELETE("/projects/:slug/credentials/:kind", s.deleteCredential)
+	console.GET("/projects/:slug/batches", s.getProjectBatches)
+	console.POST("/projects/:slug/batches", s.startBatch)
 	console.GET("/runs", s.listRuns)
 	console.POST("/runs", s.startRun)
 	console.GET("/runs/:id", s.getRun)
 	console.POST("/runs/:id/cancel", s.cancelRun)
 	console.POST("/runs/:id/input", s.writeRun)
 	console.GET("/runs/:id/stream", s.streamRun)
+	console.GET("/runs/:id/output/:stream", s.downloadRunOutput)
+	console.GET("/batches/:id", s.getBatch)
+	console.POST("/batches/:id/cancel", s.cancelBatch)
+	console.POST("/batches/:id/retry", s.retryBatch)
 	console.GET("/settings", s.getSettings)
 	console.PUT("/settings", s.putSettings)
 	console.GET("/tokens", s.listTokens)
@@ -147,14 +157,21 @@ func (s *Server) Handler() http.Handler {
 	machine.GET("/version", s.apiVersion)
 	machine.GET("/projects", s.apiProjects)
 	machine.GET("/projects/:slug", s.apiProject)
+	machine.GET("/projects/:slug/limits", s.apiProjectLimits)
 	machine.GET("/projects/:slug/actions", s.apiListActions)
 	machine.POST("/projects/:slug/actions/:action", s.apiRunAction)
+	machine.GET("/projects/:slug/batches", s.apiProjectBatches)
+	machine.POST("/projects/:slug/batches", s.apiStartBatch)
 	machine.GET("/runs", s.apiRuns)
 	machine.POST("/runs", s.apiStartRun)
 	machine.GET("/runs/:id", s.apiRun)
 	machine.POST("/runs/:id/cancel", s.apiCancelRun)
 	machine.POST("/runs/:id/input", s.apiWriteRun)
 	machine.GET("/runs/:id/stream", s.apiStreamRun)
+	machine.GET("/runs/:id/output/:stream", s.apiDownloadRunOutput)
+	machine.GET("/batches/:id", s.apiBatch)
+	machine.POST("/batches/:id/cancel", s.apiCancelBatch)
+	machine.POST("/batches/:id/retry", s.apiRetryBatch)
 
 	router.NoRoute(s.serveUI)
 	return router

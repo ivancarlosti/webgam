@@ -35,17 +35,31 @@ type Project struct {
 // with StepsJSON is a preprogrammed action: an ordered list of invocations run
 // one after the other in a single process slot.
 type Run struct {
-	ID          uint       `gorm:"primaryKey" json:"id"`
-	ProjectSlug string     `gorm:"size:32;index" json:"project_slug"`
-	Command     string     `gorm:"type:text" json:"command"`
-	ArgvJSON    string     `gorm:"type:text" json:"-"`
-	Action      string     `gorm:"size:64" json:"action"`
-	StepsJSON   string     `gorm:"type:text" json:"-"`
-	Status      RunStatus  `gorm:"size:16;index" json:"status"`
-	ExitCode    *int       `json:"exit_code"`
-	Stdout      string     `gorm:"type:mediumtext" json:"stdout"`
-	Stderr      string     `gorm:"type:mediumtext" json:"stderr"`
-	Truncated   bool       `json:"truncated"`
+	ID          uint      `gorm:"primaryKey" json:"id"`
+	ProjectSlug string    `gorm:"size:32;index" json:"project_slug"`
+	Command     string    `gorm:"type:text" json:"command"`
+	ArgvJSON    string    `gorm:"type:text" json:"-"`
+	Action      string    `gorm:"size:64" json:"action"`
+	StepsJSON   string    `gorm:"type:text" json:"-"`
+	Status      RunStatus `gorm:"size:16;index" json:"status"`
+	ExitCode    *int      `json:"exit_code"`
+	Stdout      string    `gorm:"type:mediumtext" json:"stdout"`
+	Stderr      string    `gorm:"type:mediumtext" json:"stderr"`
+	// Truncated keeps its 1.x meaning: the stored transcript lost bytes. The
+	// two flags below separate the two budgets: OutputTruncated is about the
+	// in-memory transcript, OutputComplete about the artifact on disk.
+	Truncated       bool       `json:"truncated"`
+	OutputTruncated bool       `gorm:"not null;default:false" json:"output_truncated"`
+	OutputComplete  bool       `gorm:"not null;default:false" json:"output_complete"`
+	BytesStdout     int64      `gorm:"not null;default:0" json:"bytes_stdout"`
+	BytesStderr     int64      `gorm:"not null;default:0" json:"bytes_stderr"`
+	LinesStdout     int64      `gorm:"not null;default:0" json:"lines_stdout"`
+	LinesStderr     int64      `gorm:"not null;default:0" json:"lines_stderr"`
+	LastOutputAt    *time.Time `json:"last_output_at"`
+	TimeoutSeconds  int        `gorm:"not null;default:0" json:"timeout_seconds"`
+	MaxOutputBytes  int64      `gorm:"not null;default:0" json:"max_output_bytes"`
+	// BatchID is set when the run was queued by a batch.
+	BatchID     *uint      `gorm:"index" json:"batch_id"`
 	Interactive bool       `json:"interactive"`
 	Error       string     `gorm:"size:255" json:"error"`
 	Operator    string     `gorm:"size:191" json:"operator"`

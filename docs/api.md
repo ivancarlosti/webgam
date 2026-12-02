@@ -51,6 +51,7 @@ the `webgam_csrf` cookie.
 | `GET` | `/api/projects` | Projects discovered in `gam.cfg` plus unmanaged/missing folders. |
 | `POST` | `/api/projects` | `{"slug":"acme","admin_email":"admin@acme.example","customer_id":"C01abcd2e"}` — creates the folder and the `[acme]` section. |
 | `GET` | `/api/projects/:slug` | One project. |
+| `GET` | `/api/projects/:slug/limits` | The budgets a caller may use before starting anything: `timeout_seconds`, `run_timeout_max_seconds`, `run_output_max_bytes`, `artifacts_enabled`, `max_output_buffer_bytes`, `max_concurrent_runs`, `project_max_concurrent_runs`, `replay_events`, `batch_max_items`, `allow_raw_commands`. |
 | `PATCH` | `/api/projects/:slug` | `{"admin_email":"...","customer_id":"...","enabled":false}` — omitted fields are untouched. |
 | `DELETE` | `/api/projects/:slug` | Deletes a **disabled** project: the `gam.cfg` section and the cached row. `{"delete_files":true}` also purges the project folder. Answers `204`. Run history and audit rows are kept. |
 | `POST` | `/api/projects/:slug/verify` | Runs `gam info domain`; returns `{"ok","exit_code","stdout","stderr","error"}`. |
@@ -59,12 +60,18 @@ the `webgam_csrf` cookie.
 | `GET` | `/api/projects/:slug/directory` | The users and groups behind the action parameter pickers: `{"users":[{"email","name"}],"groups":[{"email","name"}],"fetched_at","cached","truncated","error"}`. Cached for five minutes; `?refresh=1` bypasses the cache. A partial failure comes back in `error` while the other list is still returned. |
 | `PUT` | `/api/projects/:slug/credentials/:kind` | Multipart upload (`file` field) of `client_secrets`, `service_account` or `oauth_token`; stored `0600`. |
 | `DELETE` | `/api/projects/:slug/credentials/:kind` | Removes one credential file. |
-| `GET` | `/api/runs` | History, newest first. `?project=&status=&limit=&offset=` |
-| `POST` | `/api/runs` | `{"project":"acme","command":"print users","argv":["print","users"],"interactive":false}` — `argv` wins over `command`. |
-| `GET` | `/api/runs/:id` | One run, live or stored. |
+| `GET` | `/api/projects/:slug/batches` | Batches of one project, newest first, without their items. `?limit=&offset=` |
+| `POST` | `/api/projects/:slug/batches` | `{"argv_list":[["print","users"],["print","groups"]],"concurrency":1,"timeout_seconds":3600,"max_output_bytes":134217728,"stop_on_error":true}` — queues the commands and answers `201` with the batch. Each item is validated by the command guard when it starts, so one bad command fails its item, not the request. |
+| `GET` | `/api/batches/:id` | One batch with its items: `status`, `concurrency`, `total`, the `queued`/`running`/`succeeded`/`failed`/`canceled` counts and, per item, `command`, `argv`, `status`, `run_id`, `exit_code`, `error`, `attempts`. |
+| `POST` | `/api/batches/:id/cancel` | Stops taking new commands, cancels the runs in flight and marks everything still queued as canceled. |
+| `POST` | `/api/batches/:id/retry` | `{"failed_only":true}` — queues the failed commands again (`false` repeats every command that did not succeed). `failed_only` defaults to `true`; the body is optional. Answers `201` with the batch. |
+| `GET` | `/api/runs` | History, newest first. `?project=&status=&since=&limit=&offset=`; `since` returns only the runs with a greater id, which is what a polling client needs. |
+| `POST` | `/api/runs` | `{"project":"acme","command":"print users","argv":["print","users"],"interactive":false,"timeout_seconds":3600,"max_output_bytes":134217728}` — `argv` wins over `command`. `timeout_seconds` is clamped to `run_timeout_max_seconds`; `max_output_bytes` is clamped to `run_output_max_bytes` and rejected when the artifacts are disabled. |
+| `GET` | `/api/runs/:id` | One run, live or stored, with its progress: `output_truncated`, `output_complete`, `bytes_stdout`, `bytes_stderr`, `lines_stdout`, `lines_stderr`, `last_output_at`, `timeout_seconds`, `max_output_bytes`, `batch_id`. |
 | `POST` | `/api/runs/:id/cancel` | SIGTERM to the process group, SIGKILL five seconds later. |
 | `POST` | `/api/runs/:id/input` | `{"input":"y\n"}` — forwards a line to an interactive run. |
-| `GET` | `/api/runs/:id/stream` | Server-Sent Events. `?since=<sequence>` resumes. |
+| `GET` | `/api/runs/:id/stream` | Server-Sent Events. `?since=<sequence>` resumes, from memory or from the event log. |
+| `GET` | `/api/runs/:id/output/:stream` | Downloads `stdout` or `stderr` as `text/plain`. `Range`, `HEAD` and `If-Modified-Since` work; `X-Output-Source` is `artifact` or `transcript` and `X-Output-Complete` says whether the file holds everything GAM wrote. Answered from the artifact when it exists, from the stored transcript otherwise. Every download is audited. |
 | `GET` | `/api/settings` | `{"values":{...},"defaults":{...},"locales":[...],"themes":[...]}` |
 | `PUT` | `/api/settings` | The complete set of seven runtime settings in one body — a partial body fails validation (`invalid_request`), because the values that are sent replace the stored ones. Answers the same shape as `GET /api/settings` (`values`, `defaults`, `locales`, `themes`), so the form keeps its theme and language options after a save; the change is audited. |
 | `GET` | `/api/tokens` | Every token without its secret, oldest first: `{"items":[...],"total":N}`. A revoked token stays with `active: false` and its `revoked_at`. A row is `id`, `name`, `labels`, `prefix`, `allowed_cidrs`, `has_allowlist`, `created_by`, `created_at`, `rotated_at`, `last_used_at`, `last_used_ip`, `revoked_at`, `active`. |
@@ -83,14 +90,21 @@ GET  /api/v1/health
 GET  /api/v1/version
 GET  /api/v1/projects
 GET  /api/v1/projects/:slug
+GET  /api/v1/projects/:slug/limits
 GET  /api/v1/projects/:slug/actions
 POST /api/v1/projects/:slug/actions/:action
+GET  /api/v1/projects/:slug/batches
+POST /api/v1/projects/:slug/batches
 GET  /api/v1/runs
 POST /api/v1/runs
 GET  /api/v1/runs/:id
 POST /api/v1/runs/:id/cancel
 POST /api/v1/runs/:id/input
 GET  /api/v1/runs/:id/stream
+GET  /api/v1/runs/:id/output/:stream
+GET  /api/v1/batches/:id
+POST /api/v1/batches/:id/cancel
+POST /api/v1/batches/:id/retry
 ```
 
 The token API is read/execute only: deleting a project, credentials, settings,
@@ -132,16 +146,21 @@ data: {"sequence":4,"type":"end","status":"succeeded","exit_code":0,"at":"..."}
   output. The same lines are appended to the stored `stdout`, so the history
   page shows the whole story.
 - The SSE `id` is the sequence number; reconnect with `?since=<last id>` to
-  resume without duplicates. A live run replays its in-memory buffer (the last
-  8192 events) and then follows the process.
+  resume without duplicates. A live run replays its in-memory window
+  (`GAM_RUN_REPLAY_EVENTS`, 8192 events by default) and then follows the
+  process. When `since` is older than the window, the events are replayed from
+  `runs/<id>/events.jsonl` instead of from memory, so a reconnect after a long
+  run is still lossless.
 - Output is **coalesced**: the process's reads are buffered and published as one
   `stdout` frame (and one `stderr` frame) per 60 ms. A chatty command such as
   `show filelist` therefore costs a few frames per second instead of one per
   PTY read, and the browser keeps up. The sequencing rules do not change — the
   buffer is flushed before every `meta`, `status` and `end` frame, so a
   listener never sees a transcript out of order.
-- A run that already finished on a previous process answers with one `snapshot`
-  and one `end` frame and closes; read `GET /api/runs/:id` for its stored output.
+- A run that already finished on a previous process replays its event log (when
+  it was spooled), then a `snapshot` and an `end` frame; a run with no event log
+  answers with the snapshot and the end only. Read `GET /api/runs/:id` for the
+  stored output and `GET /api/runs/:id/output/stdout` for the whole artifact.
 - `end` carries `status`, `exit_code`, `error` and `truncated`; the stream
   closes right after it.
 - `X-Accel-Buffering: no` is set so nginx does not buffer the frames.
@@ -202,6 +221,31 @@ ID=$(curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/jso
 curl -sN -H "Authorization: Bearer $TOKEN" $BASE/api/v1/runs/$ID/stream
 ```
 
+```bash
+# a bulk export: three commands, one worker, a two hour timeout and a 128 MiB
+# artifact each
+BATCH=$(curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+      -d '{"argv_list":[["print","users"],["print","groups"],["print","aliases"]],
+           "concurrency":1,"timeout_seconds":7200,"max_output_bytes":134217728,
+           "stop_on_error":false}' \
+      $BASE/api/v1/projects/acme/batches | jq -r .id)
+
+# follow it without downloading anything
+curl -s -H "Authorization: Bearer $TOKEN" $BASE/api/v1/batches/$BATCH \
+     | jq '{status, total, queued, running, succeeded, failed}'
+
+# download the whole CSV of the first command, resuming a broken transfer
+curl -s -H "Authorization: Bearer $TOKEN" -o users.csv \
+     $BASE/api/v1/runs/$(curl -s -H "Authorization: Bearer $TOKEN" \
+       $BASE/api/v1/batches/$BATCH | jq -r '.items[0].run_id')/output/stdout
+curl -s -H "Authorization: Bearer $TOKEN" -H 'Range: bytes=1024-2047' \
+     -D - -o /dev/null $BASE/api/v1/runs/42/output/stdout | grep -i '^content-range'
+
+# only the commands that failed
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"failed_only":true}' $BASE/api/v1/batches/$BATCH/retry | jq .status
+```
+
 ## Error codes
 
 | Code | Status | Meaning |
@@ -215,7 +259,8 @@ curl -sN -H "Authorization: Bearer $TOKEN" $BASE/api/v1/runs/$ID/stream
 | `project_unknown` | 404 / 409 | No such project, or the folder is not ready (refresh the list). |
 | `project_disabled` | 403 | The project is disabled in the console. |
 | `project_enabled` | 409 | Deleting a project that is still enabled: disable it first. |
-| `project_busy` | 409 | The project already has a run in flight. |
+| `project_busy` | 409 | The project already has `project_max_concurrent_runs` runs in flight; the message names the limit. |
+| `batch_finished` | 409 | A cancel or a retry arrived for a batch that is finished (or still running, for a retry). |
 | `action_unknown` | 404 | No such preprogrammed action. |
 | `action_blocked` | 409 | The recipe needs `GAM_ALLOW_RAW_COMMANDS=true`; the reason is in the message. |
 | `run_finished` | 409 | Input or cancel arrived for a run that already ended. |

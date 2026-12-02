@@ -34,6 +34,24 @@ func (s *Server) getProject(c *gin.Context) {
 	s.ok(c, view)
 }
 
+// getProjectLimits reports the budgets a caller may use for one project, so a
+// client can plan a long run or a batch before starting anything.
+func (s *Server) getProjectLimits(c *gin.Context) { s.projectLimits(c) }
+
+// apiProjectLimits is the same endpoint for an API token.
+func (s *Server) apiProjectLimits(c *gin.Context) { s.projectLimits(c) }
+
+func (s *Server) projectLimits(c *gin.Context) {
+	view, err := s.projects.Get(c.Request.Context(), c.Param("slug"))
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	limits := s.settings.Limits()
+	limits.ProjectSlug = view.Slug
+	s.ok(c, limits)
+}
+
 // createProject creates the folder and the gam.cfg section.
 func (s *Server) createProject(c *gin.Context) {
 	var body services.CreateInput

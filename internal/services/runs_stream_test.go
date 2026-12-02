@@ -1,8 +1,10 @@
 package services
 
 import (
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ivancarlosti/webgam/internal/gam"
 )
@@ -131,5 +133,64 @@ func TestFlushWithoutOutputEmitsNothing(t *testing.T) {
 	job.flushPending()
 	if events := historyOf(job); len(events) != 1 || events[0].Type != EventMeta {
 		t.Fatalf("events = %+v, want a single meta event", events)
+	}
+}
+
+// TestTakeFrameBoundsTheEventSize keeps one event from carrying a whole export:
+// 32 KiB is what the browser paints per frame, and what the event log has room
+// for.
+func TestTakeFrameBoundsTheEventSize(t *testing.T) {
+	pending := &strings.Builder{}
+	pending.WriteString(strings.Repeat("a", maxEventFrame*3+7))
+	frame := takeFrame(pending)
+	if len(frame) != maxEventFrame {
+		t.Fatalf("frame = %d bytes, want %d", len(frame), maxEventFrame)
+	}
+	if pending.Len() != maxEventFrame*2+7 {
+		t.Fatalf("pending = %d bytes", pending.Len())
+	}
+
+	small := &strings.Builder{}
+	small.WriteString("one line\n")
+	if got := takeFrame(small); got != "one line\n" {
+		t.Errorf("frame = %q", got)
+	}
+	if small.Len() != 0 {
+		t.Errorf("the builder must be drained, %d bytes left", small.Len())
+	}
+
+	// A multibyte character is never cut in half.
+	wide := &strings.Builder{}
+	wide.WriteString(strings.Repeat("é", maxEventFrame))
+	got := takeFrame(wide)
+	if len(got) > maxEventFrame {
+		t.Errorf("frame = %d bytes, above the bound", len(got))
+	}
+	if !utf8.ValidString(got) {
+		t.Error("the frame must stay valid UTF-8")
+	}
+}
+
+// TestFlushSplitsABigBurst covers the run side: a burst larger than one frame
+// becomes several stdout events, in order.
+func TestFlushSplitsABigBurst(t *testing.T) {
+	job := newStreamRun()
+	burst := strings.Repeat("x", maxEventFrame*2+10)
+	job.chunk("stdout", burst)
+	job.flushPending()
+
+	events := historyOf(job)
+	if len(events) != 3 {
+		t.Fatalf("events = %d, want 3", len(events))
+	}
+	var joined strings.Builder
+	for _, event := range events {
+		if event.Type != EventStdout {
+			t.Fatalf("event type = %q", event.Type)
+		}
+		joined.WriteString(event.Data)
+	}
+	if joined.String() != burst {
+		t.Errorf("the frames lost or reordered bytes (%d vs %d)", joined.Len(), len(burst))
 	}
 }

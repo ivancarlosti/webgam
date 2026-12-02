@@ -55,6 +55,7 @@ func (p *Projects) Delete(ctx context.Context, operator, clientIP, slug string, 
 		if purgeErr := p.purgeProjectFolder(view.ConfigDir); purgeErr != nil {
 			return purgeErr
 		}
+		p.removeRunArtifacts(ctx, slug)
 	}
 
 	if deleteErr := p.db.WithContext(ctx).Where("slug = ?", slug).Delete(&models.Project{}).Error; deleteErr != nil {
@@ -86,6 +87,23 @@ func (p *Projects) busyNow(slug string) bool {
 	return checker != nil && checker(slug)
 }
 
+// removeRunArtifacts deletes the spooled output of the runs of a project. It is
+// only called when the operator asked for the files to go as well: the history
+// rows stay, so the console can still explain what ran.
+func (p *Projects) removeRunArtifacts(ctx context.Context, slug string) {
+	ids := make([]uint, 0, 32)
+	if err := p.db.WithContext(ctx).Model(&models.Run{}).
+		Where("project_slug = ?", slug).Pluck("id", &ids).Error; err != nil {
+		p.log.Warn("cannot list the runs of a deleted project", "project", slug, "error", err)
+		return
+	}
+	for _, id := range ids {
+		if err := os.RemoveAll(p.paths.RunDir(id)); err != nil {
+			p.log.Warn("cannot remove the artifacts of a run", "run", id, "error", err)
+		}
+	}
+}
+
 // purgeProjectFolder removes a project folder. It refuses anything the layout
 // depends on: only a folder strictly inside GAM_CONFIG_DIR that is not the
 // mount root, the projects parent, the cache or the scratch space.
@@ -104,7 +122,7 @@ func (p *Projects) purgeProjectFolder(dir string) error {
 		return Conflict(CodeProjectUnknown, "%s is not inside %s", target, root)
 	}
 	switch relative {
-	case "projects", "cache", "tmp", "gam.cfg":
+	case "projects", "cache", "tmp", "runs", "gam.cfg":
 		return Conflict(CodeProjectUnknown, "%s belongs to the GAM layout and cannot be removed here", target)
 	}
 	if err := os.RemoveAll(target); err != nil {

@@ -60,6 +60,59 @@ func (s RunSource) Valid() bool {
 	return s == SourceUI || s == SourceAPI
 }
 
+// BatchStatus is the lifecycle of one batch request.
+type BatchStatus string
+
+const (
+	// BatchQueued means the batch was accepted and its items are not started.
+	BatchQueued BatchStatus = "queued"
+	// BatchRunning means at least one worker is alive.
+	BatchRunning   BatchStatus = "running"
+	BatchSucceeded BatchStatus = "succeeded"
+	BatchFailed    BatchStatus = "failed"
+	BatchCanceled  BatchStatus = "canceled"
+	// BatchInterrupted is a batch the server found in flight at start-up: the
+	// items that never finished cannot be resumed, so they are failed.
+	BatchInterrupted BatchStatus = "interrupted"
+)
+
+// Terminal reports whether no further transition is possible.
+func (s BatchStatus) Terminal() bool {
+	switch s {
+	case BatchSucceeded, BatchFailed, BatchCanceled, BatchInterrupted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Valid reports whether the status is one the server implements.
+func (s BatchStatus) Valid() bool {
+	switch s {
+	case BatchQueued, BatchRunning, BatchSucceeded, BatchFailed, BatchCanceled, BatchInterrupted:
+		return true
+	default:
+		return false
+	}
+}
+
+// BatchItemStatus is the lifecycle of one command inside a batch.
+type BatchItemStatus string
+
+const (
+	BatchItemQueued    BatchItemStatus = "queued"
+	BatchItemRunning   BatchItemStatus = "running"
+	BatchItemSucceeded BatchItemStatus = "succeeded"
+	BatchItemFailed    BatchItemStatus = "failed"
+	BatchItemCanceled  BatchItemStatus = "canceled"
+)
+
+// Terminal reports whether the item will not run again unless the batch is
+// retried.
+func (s BatchItemStatus) Terminal() bool {
+	return s == BatchItemSucceeded || s == BatchItemFailed || s == BatchItemCanceled
+}
+
 // ProjectAuthMode is how one GAM project authenticates against Google.
 type ProjectAuthMode string
 

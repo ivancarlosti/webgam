@@ -56,6 +56,8 @@ func (db *DB) Migrate(ctx context.Context) error {
 		&models.Setting{},
 		&models.Project{},
 		&models.Run{},
+		&models.Batch{},
+		&models.BatchItem{},
 		&models.APIToken{},
 		&models.AuditLog{},
 	}

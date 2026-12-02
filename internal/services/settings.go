@@ -28,6 +28,16 @@ const (
 	settingAllowRaw      = "allow_raw_commands"
 )
 
+// Deployment defaults used when the environment leaves a budget unset.
+const (
+	// defaultRunTimeoutMax is the ceiling of a per-run timeout (4 hours).
+	defaultRunTimeoutMax = 4 * time.Hour
+	// defaultReplayEvents is how many events of a run stay in memory.
+	defaultReplayEvents = 8192
+	// defaultBatchMaxItems bounds a batch when the environment says nothing.
+	defaultBatchMaxItems = 100
+)
+
 // Values are the settings an operator can change without restarting.
 type Values struct {
 	DefaultTheme         string `json:"default_theme"`
@@ -44,6 +54,9 @@ type Values struct {
 type Settings struct {
 	store    SettingStore
 	defaults Values
+	// ceiling is the environment budget the runtime settings cannot exceed. It
+	// is deployment policy, not something the console changes.
+	ceiling config.GAM
 
 	mu     sync.RWMutex
 	values Values
@@ -60,7 +73,7 @@ func NewSettings(store SettingStore, cfg *config.Config) *Settings {
 		RetentionDays:        cfg.GAM.RetentionDays,
 		AllowRawCommands:     cfg.GAM.AllowRawCommands,
 	}
-	return &Settings{store: store, defaults: defaults, values: defaults}
+	return &Settings{store: store, defaults: defaults, ceiling: cfg.GAM, values: defaults}
 }
 
 // Load reads the stored overrides.
@@ -70,7 +83,7 @@ func (s *Settings) Load(ctx context.Context) error {
 		return As(err)
 	}
 	values := s.defaults
-	applyStored(&values, stored)
+	applyStored(&values, stored, int(s.RunTimeoutMax()/time.Second))
 	s.mu.Lock()
 	s.values = values
 	s.mu.Unlock()
@@ -104,9 +117,91 @@ func (s *Settings) AllowRawCommands() bool { return s.Values().AllowRawCommands 
 // RetentionDays is how long runs and audit entries are kept.
 func (s *Settings) RetentionDays() int { return s.Values().RetentionDays }
 
+// RunTimeoutMax is the ceiling a per-run timeout can reach. It never falls
+// below the default timeout, so a hand-built configuration cannot make every
+// run time out at once.
+func (s *Settings) RunTimeoutMax() time.Duration {
+	ceiling := s.ceiling.RunTimeoutMax
+	if ceiling <= 0 {
+		ceiling = defaultRunTimeoutMax
+	}
+	if timeout := s.Timeout(); timeout > ceiling {
+		return timeout
+	}
+	return ceiling
+}
+
+// ProjectMaxConcurrentRuns is how many runs one project may have in flight.
+func (s *Settings) ProjectMaxConcurrentRuns() int {
+	if limit := s.ceiling.ProjectMaxConcurrentRuns; limit > 0 {
+		return limit
+	}
+	return 1
+}
+
+// RunOutputMaxBytes is the size of the artifact kept per run; 0 disables it.
+func (s *Settings) RunOutputMaxBytes() int64 {
+	budget := s.ceiling.RunOutputMaxBytes
+	if budget < 0 {
+		return 0
+	}
+	return budget
+}
+
+// ArtifactsEnabled reports whether run output is spooled to disk.
+func (s *Settings) ArtifactsEnabled() bool { return s.RunOutputMaxBytes() > 0 }
+
+// ReplayEvents is how many events of a run stay in memory.
+func (s *Settings) ReplayEvents() int {
+	if events := s.ceiling.ReplayEvents; events > 0 {
+		return events
+	}
+	return defaultReplayEvents
+}
+
+// BatchMaxItems bounds one batch request.
+func (s *Settings) BatchMaxItems() int {
+	if items := s.ceiling.BatchMaxItems; items > 0 {
+		return items
+	}
+	return defaultBatchMaxItems
+}
+
+// LimitsView tells a client what it may ask for before it starts anything.
+type LimitsView struct {
+	ProjectSlug              string `json:"project_slug,omitempty"`
+	TimeoutSeconds           int    `json:"timeout_seconds"`
+	RunTimeoutMaxSeconds     int    `json:"run_timeout_max_seconds"`
+	RunOutputMaxBytes        int64  `json:"run_output_max_bytes"`
+	ArtifactsEnabled         bool   `json:"artifacts_enabled"`
+	MaxOutputBufferBytes     int    `json:"max_output_buffer_bytes"`
+	MaxConcurrentRuns        int    `json:"max_concurrent_runs"`
+	ProjectMaxConcurrentRuns int    `json:"project_max_concurrent_runs"`
+	ReplayEvents             int    `json:"replay_events"`
+	BatchMaxItems            int    `json:"batch_max_items"`
+	AllowRawCommands         bool   `json:"allow_raw_commands"`
+}
+
+// Limits renders the effective budgets for the API.
+func (s *Settings) Limits() LimitsView {
+	values := s.Values()
+	return LimitsView{
+		TimeoutSeconds:           values.GAMTimeoutSeconds,
+		RunTimeoutMaxSeconds:     int(s.RunTimeoutMax() / time.Second),
+		RunOutputMaxBytes:        s.RunOutputMaxBytes(),
+		ArtifactsEnabled:         s.ArtifactsEnabled(),
+		MaxOutputBufferBytes:     values.GAMMaxOutputBytes,
+		MaxConcurrentRuns:        values.GAMMaxConcurrentRuns,
+		ProjectMaxConcurrentRuns: s.ProjectMaxConcurrentRuns(),
+		ReplayEvents:             s.ReplayEvents(),
+		BatchMaxItems:            s.BatchMaxItems(),
+		AllowRawCommands:         values.AllowRawCommands,
+	}
+}
+
 // Update validates, persists and applies new values.
 func (s *Settings) Update(ctx context.Context, values Values) (Values, error) {
-	normalized, err := validateValues(values)
+	normalized, err := s.validateValues(values)
 	if err != nil {
 		return Values{}, err
 	}
@@ -130,15 +225,17 @@ func (s *Settings) Update(ctx context.Context, values Values) (Values, error) {
 	return normalized, nil
 }
 
-func validateValues(values Values) (Values, error) {
+func (s *Settings) validateValues(values Values) (Values, error) {
 	if !models.IsLocale(values.DefaultLocale) {
 		return Values{}, BadRequest(CodeInvalidRequest, "unsupported locale %q", values.DefaultLocale)
 	}
 	if !models.IsTheme(values.DefaultTheme) {
 		return Values{}, BadRequest(CodeInvalidRequest, "unsupported theme %q", values.DefaultTheme)
 	}
-	if values.GAMTimeoutSeconds < 5 || values.GAMTimeoutSeconds > 7200 {
-		return Values{}, BadRequest(CodeInvalidRequest, "the timeout must be between 5 and 7200 seconds")
+	timeoutMax := int(s.RunTimeoutMax() / time.Second)
+	if values.GAMTimeoutSeconds < minRunTimeoutSeconds || values.GAMTimeoutSeconds > timeoutMax {
+		return Values{}, BadRequest(CodeInvalidRequest,
+			"the timeout must be between %d and %d seconds", minRunTimeoutSeconds, timeoutMax)
 	}
 	if values.GAMMaxConcurrentRuns < 1 || values.GAMMaxConcurrentRuns > 16 {
 		return Values{}, BadRequest(CodeInvalidRequest, "the concurrency must be between 1 and 16")
@@ -153,7 +250,7 @@ func validateValues(values Values) (Values, error) {
 }
 
 // applyStored overlays the stored values, ignoring anything unparsable.
-func applyStored(values *Values, stored map[string]string) {
+func applyStored(values *Values, stored map[string]string, timeoutMax int) {
 	text := func(key string, target *string) {
 		if value, ok := stored[key]; ok && value != "" {
 			*target = value
@@ -184,7 +281,7 @@ func applyStored(values *Values, stored map[string]string) {
 
 	text(settingTheme, &values.DefaultTheme)
 	text(settingLocale, &values.DefaultLocale)
-	number(settingTimeout, &values.GAMTimeoutSeconds, 5, 7200)
+	number(settingTimeout, &values.GAMTimeoutSeconds, minRunTimeoutSeconds, timeoutMax)
 	number(settingConcurrency, &values.GAMMaxConcurrentRuns, 1, 16)
 	number(settingOutputBytes, &values.GAMMaxOutputBytes, 4096, 64*1024*1024)
 	number(settingRetentionDays, &values.RetentionDays, 0, 3650)

@@ -17,7 +17,7 @@ with a self-signed certificate, `verify-full` for a provider with a valid chain.
 
 ## Migrations
 
-`Migrate` runs on every start (`gorm.AutoMigrate` over five models) and is
+`Migrate` runs on every start (`gorm.AutoMigrate` over seven models) and is
 idempotent: it creates missing tables and adds missing columns, never drops
 anything. There is no migration version table and no SQL file to apply by hand.
 
@@ -25,6 +25,8 @@ anything. There is no migration version table and no SQL file to apply by hand.
 settings     key/value overrides of the runtime settings
 projects     cache of the folders found in gam.cfg (gam.cfg stays the source of truth)
 runs         one row per execution, with argv, status, exit code and output
+batches      one request that queued several commands for one project
+batch_items  the commands of a batch, with the run each one produced
 api_tokens   the active token: hash, prefix, CIDR list, usage metadata
 audit_logs   append-only trail of every mutation
 ```
@@ -62,6 +64,36 @@ are never cascaded.
 The `stdout` column is the whole transcript: the `$ gam ...` header of each step,
 the waits and the captured values are appended to it by the server, so the
 stored run reads like the console did.
+
+The progress columns separate the two budgets:
+
+| Column | Meaning |
+| --- | --- |
+| `truncated`, `output_truncated` | The in-memory transcript lost bytes (`GAM_MAX_OUTPUT_BYTES`). `truncated` is the 1.x name and keeps its meaning; both are written. |
+| `output_complete` | The artifact in `runs/<id>/` holds **everything** GAM wrote. `false` when the artifacts are disabled, when a stream hit `GAM_RUN_OUTPUT_MAX_BYTES`, or when a write failed. |
+| `bytes_stdout`, `bytes_stderr` | Bytes GAM wrote, counted before the buffers drop anything. |
+| `lines_stdout`, `lines_stderr` | Newlines seen plus one for an unfinished line. |
+| `last_output_at` | The last chunk, so a watchdog can tell a slow command from a dead one. |
+| `timeout_seconds`, `max_output_bytes` | The effective budgets of this run, after clamping. |
+| `batch_id` | The batch that queued the run, when there is one. |
+
+### `batches` and `batch_items`
+
+`batches` holds one row per request: `project_slug`, `status` (`queued`,
+`running`, `succeeded`, `failed`, `canceled`, `interrupted`), `concurrency`,
+`timeout_seconds`, `max_output_bytes`, `stop_on_error`, `total`, `error`,
+`operator`, `client_ip`, `source`, `created_at`, `started_at`, `finished_at`.
+
+`batch_items` holds the commands: `batch_id`, `position`, `argv_json`,
+`command`, `status` (`queued`, `running`, `succeeded`, `failed`, `canceled`),
+`run_id`, `exit_code`, `error`, `attempts`, `created_at`, `started_at`,
+`finished_at`.
+
+The workers live in memory and the rows are what a restart leaves behind:
+`Recover` marks a batch a previous process was running as `interrupted` and
+fails the items that never finished, so nothing is silently retried. `retry`
+reuses the stored argv, which is why the vector is kept next to the readable
+command.
 
 ### `api_tokens`
 

@@ -66,12 +66,21 @@ Keycloak has no counterpart in the console UI: the realm is part of
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `GAM_BIN` | empty | Absolute path overriding binary discovery. Empty resolves `/opt/gam/current/gam`, then `/opt/gam/gam`, then `gam` from `PATH`. |
-| `GAM_TIMEOUT_SECONDS` | `300` | Wall-clock limit of one execution, 5–7200. |
+| `GAM_TIMEOUT_SECONDS` | `300` | Default wall-clock limit of one execution, 5–`GAM_RUN_TIMEOUT_MAX`. A caller may ask for a longer one per run, up to that ceiling. |
+| `GAM_RUN_TIMEOUT_MAX` | `14400` | Ceiling of a per-run `timeout_seconds`, 5–86400. It must be at least `GAM_TIMEOUT_SECONDS`; a request above it is clamped, never rejected. |
 | `GAM_MAX_CONCURRENT_RUNS` | `2` | GAM processes across all projects, 1–16. A run that finds no free slot is queued, never dropped. |
-| `GAM_MAX_OUTPUT_BYTES` | `262144` | Bytes of stdout/stderr kept per stream, 4096 – 67108864; beyond it the run is flagged `truncated`. |
+| `GAM_PROJECT_MAX_CONCURRENT_RUNS` | `1` | Runs one project may have in flight at the same time, 1–16, never above `GAM_MAX_CONCURRENT_RUNS`. Keep it at 1 unless the project uses a service account: GAM writes `cache/` inside the configuration folder and rewrites `oauth2.txt` when it refreshes a token. A refused run answers `409 project_busy` with the limit in the message. |
+| `GAM_MAX_OUTPUT_BYTES` | `262144` | Bytes of stdout/stderr kept **in memory** per stream, 4096 – 67108864; beyond it the transcript is flagged `truncated`. This is what the console renders. |
+| `GAM_RUN_OUTPUT_MAX_BYTES` | `268435456` | Bytes of stdout/stderr spooled **per run and per stream** to `runs/<id>/`, 0 – 4294967296. `0` disables the artifacts and keeps only the transcript. `max_output_bytes` on a run or a batch may lower it, never raise it. |
+| `GAM_RUN_REPLAY_EVENTS` | `8192` | Events of one run kept in memory for the SSE replay, 1–1048576. Beyond the window the replay is read from `runs/<id>/events.jsonl`. |
+| `GAM_BATCH_MAX_ITEMS` | `100` | Commands one batch may queue, 1–1000. |
 | `GAM_ALLOW_RAW_COMMANDS` | `true` | `false` restricts the console and the API to the read-only families listed in [gam.md](gam.md#command-guard). |
-| `GAM_RETENTION_DAYS` | `30` | Finished runs and audit entries older than this are pruned hourly; `0` keeps everything. |
+| `GAM_RETENTION_DAYS` | `30` | Finished runs, their artifact folders and audit entries older than this are pruned hourly; `0` keeps everything. |
 | `WEBGAM_CHOWN_DATA` | `true` | Image only: hand `GAM_CONFIG_DIR` to UID 10001 on start, then drop privileges. Set `false` when the folder is already owned by 10001. |
+
+`GAM_TIMEOUT_SECONDS`, `GAM_MAX_CONCURRENT_RUNS` and `GAM_MAX_OUTPUT_BYTES` are
+defaults a stored setting can override; the ceilings above are deployment
+policy and need a restart, which is why the console shows them as read-only.
 
 ## Runtime settings
 
