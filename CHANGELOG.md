@@ -1,3 +1,10 @@
+# [2.3.0](https://github.com/ivancarlosti/webgam/compare/v2.2.1...v2.3.0) (2026-12-02)
+
+
+### Features
+
+* **runs:** add bulk batches, output artifacts and per-run budgets ([75330bd](https://github.com/ivancarlosti/webgam/commit/75330bd85073c96d2f4fa1c553bb1607af90e4cd))
+
 ## [2.2.1](https://github.com/ivancarlosti/webgam/compare/v2.2.0...v2.2.1) (2026-12-01)
 
 
