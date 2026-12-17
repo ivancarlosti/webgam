@@ -85,7 +85,7 @@ docker compose exec webgam /app/webgam healthcheck
 curl -s localhost:3000/healthz
 ```
 
-`docker build --build-arg GAM_VERSION=v7.11.1 .` pins the GAM release; the
+`docker build --build-arg GAM_VERSION=v7.56.04 .` pins the GAM release; the
 `gamfetch` stage fails the build if the published sha256 does not match or if
 `gam version` does not run, so a broken GAM download never reaches the runtime
 stage.

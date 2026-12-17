@@ -4,8 +4,8 @@
 
 | Tool | Version | Why |
 | --- | --- | --- |
-| Go | 1.27+ (`go.mod`) | Backend. |
-| Node | 22+ | SPA build (`vite` 7, `vue-tsc` 3). |
+| Go | 1.27.5+ (`go.mod`) | Backend. |
+| Node | 26+ | SPA build (`vite` 8, `vue-tsc` 3). |
 | Python | 3.9+ | Only to run `scripts/gamfetch.py` by hand. |
 | MariaDB / MySQL | 10.6 / 8.0 | The server creates tables, never the database. |
 | Docker | any recent | Building the image and the compose stack. |

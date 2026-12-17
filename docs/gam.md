@@ -268,7 +268,7 @@ that changes Google Workspace data does not.
 
 `shareddrive`, `shareddriveparentid`, `shareddriveacls` and `print shareddrives`
 are the GAM 7 spellings; the GAM 6 `teamdrive*` names are gone from the binary
-the image installs (`v7.11.1`). `gam user <user> move drivefile root
+the image installs (`v7.56.04`). `gam user <user> move drivefile root
 shareddriveparentid <id> mergewithparent` is the documented way to move My Drive
 into a Shared Drive: the Drive API cannot move a folder between the two, so GAM
 copies it and re-parents the content.
@@ -354,5 +354,5 @@ image installs a pinned release: `scripts/gamfetch.py` resolves it through the
 GitHub API, verifies the published sha256 digest, unpacks it under
 `/opt/gam/<version>` and smoke-tests `gam version` before the image is allowed
 to ship. Pin a release with
-`docker build --build-arg GAM_VERSION=v7.11.1`, or point `GAM_BIN` at a binary
+`docker build --build-arg GAM_VERSION=v7.56.04`, or point `GAM_BIN` at a binary
 you maintain yourself (for example a newer GAM mounted into the container).

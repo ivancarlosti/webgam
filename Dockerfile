@@ -13,9 +13,9 @@
 # =============================================================================
 # syntax=docker/dockerfile:1.7
 
-ARG NODE_IMAGE=node:24-bookworm-slim
-ARG GO_IMAGE=golang:1.27-bookworm
-ARG RUNTIME_IMAGE=debian:bookworm-slim
+ARG NODE_IMAGE=node:26-trixie-slim
+ARG GO_IMAGE=golang:1.27.5-bookworm
+ARG RUNTIME_IMAGE=debian:trixie-slim
 
 # -----------------------------------------------------------------------------
 # 1. SPA
@@ -50,7 +50,7 @@ RUN go build -buildvcs=false -trimpath \
 # 3. GAM
 # -----------------------------------------------------------------------------
 FROM ${RUNTIME_IMAGE} AS gamfetch
-ARG GAM_VERSION=latest
+ARG GAM_VERSION=v7.56.04
 ARG GAM_REPO=GAM-team/GAM
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \

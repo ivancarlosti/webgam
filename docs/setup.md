@@ -152,7 +152,7 @@ WEBGAM_TAG=local docker compose up -d
 GAM itself is fixed at image build time (`scripts/gamfetch.py` resolves the
 release, verifies the published sha256 and smoke-tests `gam version`). To pin a
 specific GAM release, build the image with
-`--build-arg GAM_VERSION=v7.11.1`.
+`--build-arg GAM_VERSION=v7.56.04`.
 
 ## Troubleshooting
 
